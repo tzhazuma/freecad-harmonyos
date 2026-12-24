@@ -80,6 +80,10 @@ stage_config() {
         -DPython3_INCLUDE_DIR="$PREFIX/include/python3.11" \
         -DPython3_LIBRARY="$PREFIX/lib/libpython3.11.a" \
         -DPython3_LIBRARIES="$PREFIX/lib/libpython3.11.a" \
+        -DICU_INCLUDE_DIR="$PREFIX/include" \
+        -DICU_UC_LIBRARY_RELEASE="$PREFIX/lib/libicuuc.a" -DICU_UC_LIBRARY="$PREFIX/lib/libicuuc.a" \
+        -DICU_DATA_LIBRARY_RELEASE="$PREFIX/lib/libicudata.a" -DICU_DATA_LIBRARY="$PREFIX/lib/libicudata.a" \
+        -DICU_I18N_LIBRARY_RELEASE="$PREFIX/lib/libicui18n.a" -DICU_I18N_LIBRARY="$PREFIX/lib/libicui18n.a" \
         -DPython_EXECUTABLE="$HOSTPY" \
         -DPython_INCLUDE_DIR="$PREFIX/include/python3.11" \
         -DPython_LIBRARY="$PREFIX/lib/libpython3.11.a" \

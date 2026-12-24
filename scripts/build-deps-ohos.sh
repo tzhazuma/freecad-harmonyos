@@ -221,7 +221,12 @@ stage_xerces() {
         -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DCMAKE_INSTALL_PREFIX="$PREFIX" \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=OFF \
         -Dnetwork=OFF -Dtranscoder=icu -Dthreads=ON \
-        -DCMAKE_PREFIX_PATH="$PREFIX" -DICU_ROOT="$PREFIX" "${LAUNCHER[@]}" \
+        -DCMAKE_PREFIX_PATH="$PREFIX" -DICU_ROOT="$PREFIX" \
+        -DICU_INCLUDE_DIR="$PREFIX/include" \
+        -DICU_UC_LIBRARY_RELEASE="$PREFIX/lib/libicuuc.a" -DICU_UC_LIBRARY="$PREFIX/lib/libicuuc.a" \
+        -DICU_DATA_LIBRARY_RELEASE="$PREFIX/lib/libicudata.a" -DICU_DATA_LIBRARY="$PREFIX/lib/libicudata.a" \
+        -DICU_I18N_LIBRARY_RELEASE="$PREFIX/lib/libicui18n.a" -DICU_I18N_LIBRARY="$PREFIX/lib/libicui18n.a" \
+        "${LAUNCHER[@]}" \
         > "$WORK/log-xerces-conf.txt" 2>&1 || die_log "xerces-conf" "$WORK/log-xerces-conf.txt" 80
     "$CMAKE_BIN" --build "$BUILD/xerces" --target install -j"$JOBS" \
         > "$WORK/log-xerces-make.txt" 2>&1 || die_log "xerces-make" "$WORK/log-xerces-make.txt"
