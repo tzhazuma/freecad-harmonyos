@@ -67,6 +67,11 @@ stage_config() {
     test -x "$HOSTPY" || { echo "host python missing: $HOSTPY"; exit 1; }
     test -f "$PREFIX/lib/libpython3.11.a" || { echo "static libpython missing"; exit 1; }
     test -d "$QT/lib/cmake/Qt6" || { echo "Qt OHOS prefix missing: $QT"; exit 1; }
+    if [ ! -f "$FC_BUILD/.configured-ok" ]; then
+        # no marker from a previous successful configure of this exact tree -> start clean
+        rm -rf "$FC_BUILD"
+        mkdir -p "$FC_BUILD"
+    fi
     rm -f "$FC_BUILD/CMakeCache.txt"
     set +e
     cmake -G Ninja -S "$FC_SRC" -B "$FC_BUILD" \
@@ -119,6 +124,7 @@ stage_config() {
     set -e
     grep -E "Could NOT find|CMake Error|CMake Warning \(dev\)|missing|FATAL|Configuring done|Generating done" "$WORK/log-fc-configure.txt" | tail -40 || true
     if [ $rc -ne 0 ]; then die_log "fc-config" "$WORK/log-fc-configure.txt" 120; fi
+    touch "$FC_BUILD/.configured-ok"
     echo "configure OK"
 }
 

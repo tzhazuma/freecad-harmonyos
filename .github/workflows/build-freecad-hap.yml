@@ -27,6 +27,7 @@ env:
   TC_ROOT: ${{ github.workspace }}/.ohos-toolchain
   WORK: ${{ github.workspace }}/work
   JOBS: "4"
+  CCACHE_DIR: ${{ github.workspace }}/work/.ccache
   RELEASE_TAG: ${{ github.event.inputs.release_tag || 'v26.3-ohos' }}
   DEPS_TAG: ${{ github.event.inputs.deps_tag || 'fc-ohos-deps-v1' }}
 
@@ -96,7 +97,7 @@ jobs:
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
-          path: ~/.ccache
+          path: work/.ccache
           key: fc-ohos-ccache-${{ github.run_id }}
           restore-keys: fc-ohos-ccache-
 
@@ -147,7 +148,7 @@ jobs:
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: ~/.ccache
+          path: work/.ccache
           key: fc-ohos-ccache-${{ github.run_id }}
 
       - name: Build .hap with hvigor (ArkTS + NAPI libfreecad_napi.so + prebuilt libs)
