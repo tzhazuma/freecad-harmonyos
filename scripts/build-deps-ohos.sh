@@ -66,7 +66,7 @@ fetch() { # url dest
 
 # ── Qt 6.8.3 (Core/Concurrent/Network/Xml) + host tools ─────────────────────
 stage_qt() {
-    if [ -f "$DEPS/qtwork/ohos/lib/libQt6Xml.so.6" ] && [ -f "$DEPS/qtwork/host/bin/moc" ]; then
+    if [ -f "$DEPS/qtwork/ohos/lib/libQt6Core.so.6.8.3" ] && [ -f "$DEPS/qtwork/ohos/lib/libQt6Xml.so.6.8.3" ] && [ -f "$DEPS/qtwork/host/bin/moc" ]; then
         echo "== [qt] already built, skipping =="; return 0
     fi
     log "Qt 6.8.3 host + OHOS cross (Core/Concurrent/Network/Xml/Gui)"
