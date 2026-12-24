@@ -30,6 +30,9 @@ string(REPLACE ";" " " _ohos_rt_ldirs_str "${_ohos_rt_ldirs}")
 set(_ohos_rt_flags "--sysroot=${OHOS_SYSROOT} -resource-dir=${OHOS_RESOURCE_DIR} -unwindlib=none -fuse-ld=lld ${_ohos_rt_ldirs_str} -Wl,-z,max-page-size=16384")
 set(CMAKE_C_FLAGS_INIT "${_ohos_rt_flags}")
 set(CMAKE_CXX_FLAGS_INIT "${_ohos_rt_flags}")
+# .S files (libunwind assembly) need the target triple explicitly, otherwise the host default
+# (x86_64) is used and the objects are rejected as incompatible with aarch64linux.
+set(CMAKE_ASM_FLAGS_INIT "--target=aarch64-unknown-linux-ohos ${_ohos_rt_flags}")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "")
 set(CMAKE_SHARED_LINKER_FLAGS_INIT "")
 set(CMAKE_MODULE_LINKER_FLAGS_INIT "")
