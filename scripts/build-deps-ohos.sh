@@ -349,6 +349,15 @@ stage_libcxx18() {
     log "LLVM 18.1.8 runtimes for OHOS: libc++ + libc++abi + libunwind (clang-18, musl)"
     command -v clang-18 >/dev/null 2>&1 || { echo "clang-18 not installed"; exit 1; }
     command -v ld.lld >/dev/null 2>&1 || sudo ln -sf "$(command -v ld.lld-18)" /usr/local/bin/ld.lld
+    export OHOS_LIBCXX18_PREFIX="$pfx"
+    # upstream clang-18's OHOS toolchain appends -latomic/-lgcc when linking C++; the OHOS
+    # sysroot has neither (aarch64 atomics are inline, compiler-rt builtins replace libgcc).
+    mkdir -p "$pfx/lib"
+    printf 'int __fc_lib_stub;\n' > "$WORK/fcstub.c"
+    "$CC_BIN" -c "$WORK/fcstub.c" -o "$WORK/fcstub.o"
+    for a in libgcc.a libatomic.a; do
+        [ -f "$pfx/lib/$a" ] || "$LLVM/llvm-ar" rcs "$pfx/lib/$a" "$WORK/fcstub.o"
+    done
     fetch "https://github.com/llvm/llvm-project/releases/download/llvmorg-18.1.8/llvm-project-18.1.8.src.tar.xz" \
           "$DL/llvm-project-18.1.8.tar.xz"
     if [ ! -d "$SRC/llvm-project-18.1.8/libcxx" ]; then
