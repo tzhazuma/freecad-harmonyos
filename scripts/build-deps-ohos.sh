@@ -122,8 +122,8 @@ stage_occt() {
     if [ -f "$PREFIX/lib/libTKBRep.so" ]; then echo "== [occt] already installed, skipping =="; return 0; fi
     log "OpenCASCADE 7.9.3 (shared)"
     fetch "https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V7_9_3.tar.gz" "$DL/occt.tar.gz"
-    [ -d "$SRC/OCCT-7.9.3" ] || tar -xzf "$DL/occt.tar.gz" -C "$SRC"
-    "$CMAKE_BIN" -G Ninja -S "$SRC/OCCT-7.9.3" -B "$BUILD/occt" \
+    [ -d "$SRC/OCCT-7_9_3" ] || tar -xzf "$DL/occt.tar.gz" -C "$SRC"
+    "$CMAKE_BIN" -G Ninja -S "$SRC/OCCT-7_9_3" -B "$BUILD/occt" \
         -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DCMAKE_INSTALL_PREFIX="$PREFIX" \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
         -DBUILD_LIBRARY_TYPE=Shared \
