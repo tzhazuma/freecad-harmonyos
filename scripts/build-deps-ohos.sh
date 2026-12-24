@@ -330,6 +330,55 @@ EOF
     ls -la "$PREFIX/lib/python311.zip" "$PREFIX/lib/libpython3.11.a"
 }
 
+# ── libc++ 18 / libc++abi / libunwind for OHOS (upstream clang-18, C++23 std::format) ──
+# FreeCAD 26.3 requires C++23 (std::format, ranges::to, ...) and clang >= 18, while the
+# OpenHarmony 5.0/6.0 SDK ships clang 15 + incomplete libc++ 15. Build an ABI-compatible
+# libc++ 18 runtime (SONAME libc++_shared.so) against the OHOS musl sysroot instead.
+stage_libcxx18() {
+    local pfx="$DEPS/ohos-clang18"
+    if [ -f "$pfx/lib/libc++_shared.so" ] && [ -f "$pfx/include/c++/v1/format" ]; then
+        echo "== [libcxx18] already built, skipping =="; return 0
+    fi
+    log "LLVM 18.1.8 runtimes for OHOS: libc++ + libc++abi + libunwind (clang-18, musl)"
+    command -v clang-18 >/dev/null 2>&1 || { echo "clang-18 not installed"; exit 1; }
+    command -v ld.lld >/dev/null 2>&1 || sudo ln -sf "$(command -v ld.lld-18)" /usr/local/bin/ld.lld
+    fetch "https://github.com/llvm/llvm-project/releases/download/llvmorg-18.1.8/llvm-project-18.1.8.src.tar.xz" \
+          "$DL/llvm-project-18.1.8.tar.xz"
+    if [ ! -d "$SRC/llvm-project-18.1.8/libcxx" ]; then
+        mkdir -p "$SRC/llvm-project-18.1.8"
+        tar -xJf "$DL/llvm-project-18.1.8.tar.xz" -C "$SRC/llvm-project-18.1.8" --strip-components=1 \
+            llvm-project-18.1.8/libcxx llvm-project-18.1.8/libcxxabi llvm-project-18.1.8/libunwind \
+            llvm-project-18.1.8/cmake llvm-project-18.1.8/runtimes llvm-project-18.1.8/third-party 2>/dev/null \
+            || tar -xJf "$DL/llvm-project-18.1.8.tar.xz" -C "$SRC/llvm-project-18.1.8" --strip-components=1
+    fi
+    rm -rf "$BUILD/libcxx18"; mkdir -p "$BUILD/libcxx18"
+    "$CMAKE_BIN" -G Ninja -S "$SRC/llvm-project-18.1.8/runtimes" -B "$BUILD/libcxx18" \
+        -DCMAKE_TOOLCHAIN_FILE="$REPO_ROOT/cmake/ohos-clang18-runtimes.cmake" \
+        -DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi;libunwind" \
+        -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_DOCS=OFF -DLLVM_ENABLE_ASSERTIONS=OFF \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$pfx" \
+        -DLIBCXX_ENABLE_SHARED=ON -DLIBCXX_ENABLE_STATIC=OFF \
+        -DLIBCXXABI_ENABLE_SHARED=OFF -DLIBCXXABI_ENABLE_STATIC=ON \
+        -DLIBCXXABI_USE_LLVM_UNWINDER=ON -DLIBCXXABI_ENABLE_STATIC_UNWINDER=ON \
+        -DLIBCXX_CXX_ABI=libcxxabi -DLIBCXX_ENABLE_STATIC_ABI_LIBRARY=ON \
+        -DLIBCXX_HAS_MUSL_LIBC=ON -DLIBCXXABI_HAS_MUSL_LIBC=ON \
+        -DLIBUNWIND_ENABLE_SHARED=OFF -DLIBUNWIND_ENABLE_STATIC=ON \
+        -DLIBCXX_INCLUDE_TESTS=OFF -DLIBCXXABI_INCLUDE_TESTS=OFF -DLIBUNWIND_INCLUDE_TESTS=OFF \
+        > "$WORK/log-libcxx18-conf.txt" 2>&1 || die_log "libcxx18-conf" "$WORK/log-libcxx18-conf.txt" 80
+    "$CMAKE_BIN" --build "$BUILD/libcxx18" -j"$JOBS" > "$WORK/log-libcxx18-build.txt" 2>&1 \
+        || die_log "libcxx18-build" "$WORK/log-libcxx18-build.txt" 80
+    "$CMAKE_BIN" --build "$BUILD/libcxx18" --target install > "$WORK/log-libcxx18-install.txt" 2>&1 \
+        || die_log "libcxx18-install" "$WORK/log-libcxx18-install.txt" 60
+    rm -rf "$BUILD/libcxx18"
+    local so
+    so="$(ls "$pfx/lib"/libc++.so.1* 2>/dev/null | head -1)"
+    if [ -z "$so" ]; then echo "libc++.so.1 not found in $pfx/lib"; ls -la "$pfx/lib"; exit 1; fi
+    cp -f "$so" "$pfx/lib/libc++_shared.so"
+    llvm-objcopy-18 --set-soname libc++_shared.so "$pfx/lib/libc++_shared.so"
+    ln -sf libc++_shared.so "$pfx/lib/libc++.so"
+    ls -la "$pfx/lib/libc++_shared.so" "$pfx/include/c++/v1/format"
+}
+
 # ── package prefix for the FreeCAD workflow ─────────────────────────────────
 stage_package() {
     log "Package deps -> $WORK/fc-ohos-deps-v1.tar.xz"
@@ -369,6 +418,7 @@ for st in "$@"; do
         yamlcpp) stage_yamlcpp ;;
         eigen) stage_eigen ;;
         python) stage_python ;;
+        libcxx18) stage_libcxx18 ;;
         package) stage_package ;;
         *) echo "unknown stage: $st"; exit 2 ;;
     esac

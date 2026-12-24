@@ -110,6 +110,8 @@ jobs:
           test -f work/deps/ohos/lib/libpython3.11.a
           test -x work/deps/host/py311/bin/python3.11
           test -d work/deps/qtwork/ohos/lib/cmake/Qt6
+          test -f work/deps/ohos-clang18/lib/libc++_shared.so
+          test -f work/deps/ohos-clang18/include/c++/v1/format
           cat work/dl/build-summary-deps.txt
 
       - name: "FreeCAD stage: source + GSL submodule + patches"
@@ -172,6 +174,13 @@ jobs:
           grep -c "libs/arm64-v8a/" work/out/hap-contents.txt
           grep -E "modules.abc|module.json|rawfile|libfreecad_napi|Part.so|FreeCAD.so|libFreeCADBase.so|libFreeCADApp.so|libTKPrim" work/out/hap-contents.txt | head -20
           du -h "$U"
+
+      - name: Swap NDK-15 libc++_shared.so inside the .hap for the libc++ 18 OHOS runtime
+        run: |
+          set -euo pipefail
+          U="harmony/entry/build/default/outputs/default/entry-default-unsigned.hap"
+          python3 scripts/hap_replace_lib.py "$U" libs/arm64-v8a/libc++_shared.so work/deps/ohos-clang18/lib/libc++_shared.so
+          unzip -l "$U" | grep -E "libc\+\+_shared|libfreecad_napi" | head -5
 
       - name: "FreeCAD stage: verify closure (ELF64 AArch64, NEEDED closure, symbols)"
         run: bash scripts/build-freecad-ohos.sh verify

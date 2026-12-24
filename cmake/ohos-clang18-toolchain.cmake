@@ -1,0 +1,51 @@
+# CMake toolchain for cross-building FreeCAD 26.3 (C++23) for OpenHarmony 5.0 API 12
+# (aarch64-unknown-linux-ohos, musl) with upstream clang-18 + libc++ 18 built for OHOS.
+#
+# Environment:
+#   OHOS_NDK_ROOT            OHOS NDK dir (llvm/ + sysroot/)
+#   OHOS_DEPS_PREFIX         cross-built dependency prefix (deps/ohos)
+#   OHOS_LIBCXX18_PREFIX     libc++ 18 install prefix (deps/ohos-clang18)
+set(OHOS_NDK_ROOT "$ENV{OHOS_NDK_ROOT}" CACHE PATH "" FORCE)
+set(OHOS_SYSROOT "${OHOS_NDK_ROOT}/sysroot")
+set(OHOS_RESOURCE_DIR "${OHOS_NDK_ROOT}/llvm/lib/clang/15.0.4")
+set(OHOS_LIBCXX18_PREFIX "$ENV{OHOS_LIBCXX18_PREFIX}" CACHE PATH "" FORCE)
+if("${OHOS_LIBCXX18_PREFIX}" STREQUAL "")
+    message(FATAL_ERROR "OHOS_LIBCXX18_PREFIX must point at the libc++ 18 OHOS install prefix")
+endif()
+
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR aarch64)
+set(CMAKE_SYSROOT "${OHOS_SYSROOT}")
+
+set(CMAKE_C_COMPILER clang-18 CACHE FILEPATH "" FORCE)
+set(CMAKE_CXX_COMPILER clang++-18 CACHE FILEPATH "" FORCE)
+set(CMAKE_C_COMPILER_TARGET aarch64-unknown-linux-ohos CACHE STRING "" FORCE)
+set(CMAKE_CXX_COMPILER_TARGET aarch64-unknown-linux-ohos CACHE STRING "" FORCE)
+set(CMAKE_AR llvm-ar-18 CACHE FILEPATH "" FORCE)
+set(CMAKE_RANLIB llvm-ranlib-18 CACHE FILEPATH "" FORCE)
+set(CMAKE_NM llvm-nm-18 CACHE FILEPATH "" FORCE)
+set(CMAKE_OBJCOPY llvm-objcopy-18 CACHE FILEPATH "" FORCE)
+set(CMAKE_STRIP llvm-strip-18 CACHE FILEPATH "" FORCE)
+
+set(_ohos_base "--sysroot=${OHOS_SYSROOT} -resource-dir=${OHOS_RESOURCE_DIR} -unwindlib=none -fuse-ld=lld -L${OHOS_SYSROOT}/usr/lib/aarch64-linux-ohos -L${OHOS_LIBCXX18_PREFIX}/lib")
+set(CMAKE_C_FLAGS_INIT "${_ohos_base}")
+set(CMAKE_CXX_FLAGS_INIT "${_ohos_base} -stdlib=libc++ -nostdinc++ -isystem ${OHOS_LIBCXX18_PREFIX}/include/c++/v1")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "-L${OHOS_LIBCXX18_PREFIX}/lib")
+set(CMAKE_SHARED_LINKER_FLAGS_INIT "-L${OHOS_LIBCXX18_PREFIX}/lib")
+set(CMAKE_MODULE_LINKER_FLAGS_INIT "-L${OHOS_LIBCXX18_PREFIX}/lib")
+
+set(CMAKE_FIND_USE_CMAKE_SYSTEM_PATH OFF)
+list(APPEND CMAKE_FIND_ROOT_PATH "${OHOS_SYSROOT}")
+list(APPEND CMAKE_LIBRARY_PATH "${OHOS_SYSROOT}/usr/lib/aarch64-linux-ohos" "${OHOS_SYSROOT}/lib/aarch64-linux-ohos")
+list(APPEND CMAKE_INCLUDE_PATH "${OHOS_SYSROOT}/usr/include")
+if(DEFINED ENV{OHOS_DEPS_PREFIX} AND NOT "$ENV{OHOS_DEPS_PREFIX}" STREQUAL "")
+    list(APPEND CMAKE_FIND_ROOT_PATH "$ENV{OHOS_DEPS_PREFIX}")
+    list(APPEND CMAKE_PREFIX_PATH "$ENV{OHOS_DEPS_PREFIX}")
+endif()
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY BOTH)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE BOTH)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE BOTH)
+
+set(OHOS ON CACHE BOOL "Building for OpenHarmony" FORCE)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)

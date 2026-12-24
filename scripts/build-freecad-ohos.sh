@@ -28,6 +28,7 @@ FREECAD_COMMIT_EXPECT="${FREECAD_COMMIT_EXPECT:-bdfd04f951df2520c80ef7229a83e37b
 
 export OHOS_NDK_ROOT="$NDK"
 export OHOS_DEPS_PREFIX="$PREFIX"
+export OHOS_LIBCXX18_PREFIX="$DEPS/ohos-clang18"
 export PATH="$LLVM:$PATH"
 export CMAKE_MAKE_PROGRAM="$(command -v ninja)"
 mkdir -p "$WORK" "$LIBS" "$RAWFILE" "$FC_BUILD"
@@ -69,7 +70,7 @@ stage_config() {
     rm -f "$FC_BUILD/CMakeCache.txt"
     set +e
     cmake -G Ninja -S "$FC_SRC" -B "$FC_BUILD" \
-        -DCMAKE_TOOLCHAIN_FILE="$REPO_ROOT/cmake/ohos-aarch64-toolchain.cmake" \
+        -DCMAKE_TOOLCHAIN_FILE="$REPO_ROOT/cmake/ohos-clang18-toolchain.cmake" \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
         -DCMAKE_PREFIX_PATH="$PREFIX;$QT" \
@@ -167,9 +168,10 @@ stage_stage() {
             echo "NOTE: $q not present in Qt prefix"
         fi
     done
-    # OHOS NDK C++ runtime (libc++ shared)
-    cp -L "$NDK/llvm/lib/aarch64-linux-ohos/c++/libc++_shared.so" "$LIBS/libc++_shared.so"
-    echo "staged libc++_shared.so"
+    # libc++ 18 runtime (built for OHOS musl with clang-18; SONAME libc++_shared.so, ABI
+    # compatible with the NDK clang-15 built Qt/OCCT libs; FreeCAD needs C++23 std::format)
+    cp -L "$DEPS/ohos-clang18/lib/libc++_shared.so" "$LIBS/libc++_shared.so"
+    echo "staged libc++_shared.so (LLVM 18.1.8 runtime)"
     # strip debug/unneeded symbols from the prebuilt libs (hvigor-built libfreecad_napi.so is added later)
     for f in "$LIBS"/*.so "$LIBS"/*.so.*; do
         [ -f "$f" ] || continue
