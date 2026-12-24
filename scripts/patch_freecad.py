@@ -53,7 +53,7 @@ patch(
     "# auto-generate resource file with all available translations (skipped when Qt LinguistTools\n"
     "# is unavailable, e.g. OHOS non-GUI build against qtbase only)\n"
     "set (FreeCADApp_TR_QRC ${CMAKE_CURRENT_BINARY_DIR}/Resources/App_translation.qrc)\n"
-    "if(COMMAND qt_find_and_add_translation)\n"
+    "if(COMMAND qt_add_translation)\n"
     "qt_find_and_add_translation(QM_SRCS \"Resources/translations/*_*.ts\"\n"
     "    ${CMAKE_CURRENT_BINARY_DIR}/Resources/translations)\n"
     "qt_find_and_add_translation(QM_SRCS \"${CMAKE_SOURCE_DIR}/src/Base/Resources/translations/*_*.ts\"\n"
