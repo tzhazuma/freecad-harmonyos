@@ -14,8 +14,8 @@ Everything is built from source inside GitHub Actions on `ubuntu-latest` against
 |---|---|
 | Bundle | `org.freecad.harmonyos` |
 | versionName / versionCode | `26.3` / `260300` |
-| HAP size | RELEASE_HAP_SIZE |
-| HAP SHA256 | RELEASE_HAP_SHA256 |
+| HAP size | 58,360,154 bytes |
+| HAP SHA256 | `5b5b834c82924817d0c73e24cfde42a00881a7c1ee0a19bdc32d9db4f111608c` |
 | Signing | offline `hap-sign-tool.jar` with the public OpenHarmony debug/application materials in `signing/`; `verify-app` passed in CI |
 | Device support | arm64-v8a (`libs/arm64-v8a`), API 12 (`compatibleSdkVersion` 12, `runtimeOS: OpenHarmony`) |
 
@@ -84,12 +84,14 @@ Disabled: `BUILD_GUI=OFF` (no Qt Widgets, no Coin3D/Pivy, no OpenGL), and `FEM`,
 
 CI-verified on the published `.hap` (see workflow logs of the `v26.3-ohos` run):
 
-- RELEASE_VERIFICATION
+- Independent verification of the published release asset (downloaded back from Release `v26.3-ohos`, CI run [51683868205](https://github.com/tzhazuma/freecad-harmonyos/actions/runs/51683868205) green): local sha256 `5b5b834c82924817d0c73e24cfde42a00881a7c1ee0a19bdc32d9db4f111608c` == GitHub API asset `digest` == Release `SHA256SUMS.txt` entry.
+- Local `hap-sign-tool.jar verify-app` (Java 21): `verify-app success` (rc 0).
+- Unpacked archive has 68 entries including `ets/modules.abc` and `resources/rawfile/fcpython.tar`, plus `libs/arm64-v8a/` (`Part.so` 9.57 MB, `libFreeCADBase.so` 45.25 MB, `libFreeCADApp.so` 6.39 MB, `FreeCAD.so`, `Materials.so`, `libfreecad_napi.so`, 48 `libTK*.so.7.9` OCCT toolkits, `libQt6Core/Xml/Network/Concurrent.so.6`, `libc++_shared.so`). An independent local audit of all 59 shared libraries confirmed **100% ELF64 AArch64** and **0 unpackaged/missing `NEEDED` entries** (every `NEEDED` resolves to a bundled library or an OpenHarmony sysroot library).
 
 ## Honest limits
 
 - This is the **FreeCAD non-GUI core + Part/OCCT modeling engine and Python bridge** wrapped in an ArkUI app — it is **not** the FreeCAD Qt desktop GUI (no Qt Widgets, Coin3D, Sketcher/PartDesign GUI, TechDraw, FEM, Mesh workbench, etc.). Model types available from Python are those of Base/App/Part/Materials.
-- **Not tested on a physical HarmonyOS device or emulator.** The APK/HAP was cross-compiled, linked, closure-checked and signed offline; the ArkUI page and NAPI module compile with the OpenHarmony 5.0 (API 12) toolchain (`hvigorw assembleHap` BUILD SUCCESSFUL) and the native bridge was exercised under QEMU (see verification section), but runtime behaviour on-device (SELinux, musl/OHOS `dlopen` behaviour, `getRawFileContentSync` memory use for the ~5 MB `fcpython.tar`, etc.) is unverified.
+- **Not tested on a physical HarmonyOS device or emulator.** The HAP was cross-compiled, linked, closure-checked and signed offline; the ArkUI page and NAPI module compile with the OpenHarmony 5.0 (API 12) toolchain (`hvigorw assembleHap` BUILD SUCCESSFUL) and the native bridge's runtime execution has NOT been verified: the optional QEMU smoke step in CI run `51683868205` was **skipped** because `qemu-aarch64-static` was unavailable on the runner (so no runtime execution occurred even under QEMU; verification is static ELF/`NEEDED`/symbol/closure and signature checks only), and on-device runtime behaviour (SELinux, musl/OHOS `dlopen` behaviour, `getRawFileContentSync` memory use for the ~5 MB `fcpython.tar`, etc.) is unverified.
 - Signing uses the public OpenHarmony debug/application materials (`signing/`), which are only suitable for sideloading on debug/dev OpenHarmony builds; the profile is a released-profile template bound to bundle `org.freecad.harmonyos`.
 - Python is statically linked into `libFreeCADBase.so`; the stdlib is provided via `zipimport` (`python311.zip`) + extracted pure-Python Mod trees. Extension modules that were not built into the static CPython (`_socket`, `_ssl`, `_sqlite3`, `_ctypes`, …) are not available; `encodings`/`io`/`zlib`/`json`/`re`/`math`/`datetime`/`pickle` are.
 - `Part.makeWireString()` FreeType text is compiled in (FreeType+HarfBuzz static), but no fonts are bundled in the HAP.
