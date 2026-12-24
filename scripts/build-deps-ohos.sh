@@ -347,8 +347,8 @@ stage_libcxx18() {
     if [ ! -d "$SRC/llvm-project-18.1.8/libcxx" ]; then
         mkdir -p "$SRC/llvm-project-18.1.8"
         tar -xJf "$DL/llvm-project-18.1.8.tar.xz" -C "$SRC/llvm-project-18.1.8" --strip-components=1 \
-            llvm-project-18.1.8/libcxx llvm-project-18.1.8/libcxxabi llvm-project-18.1.8/libunwind \
-            llvm-project-18.1.8/cmake llvm-project-18.1.8/runtimes llvm-project-18.1.8/third-party 2>/dev/null \
+            llvm-project-18.1.8.src/libcxx llvm-project-18.1.8.src/libcxxabi llvm-project-18.1.8.src/libunwind \
+            llvm-project-18.1.8.src/cmake llvm-project-18.1.8.src/runtimes llvm-project-18.1.8.src/third-party 2>/dev/null \
             || tar -xJf "$DL/llvm-project-18.1.8.tar.xz" -C "$SRC/llvm-project-18.1.8" --strip-components=1
     fi
     rm -rf "$BUILD/libcxx18"; mkdir -p "$BUILD/libcxx18"
