@@ -60,7 +60,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq ninja-build cmake bison flex gperf gettext autoconf automake \
             libtool pkg-config unzip zip ccache patchelf swig python3-venv perl >/dev/null
+          # upstream clang-18 + LLVM 18 tools: compiles FreeCAD 26.3 (C++23) against the libc++ 18
+          # runtime from the deps prefix (the OHOS SDK's clang is 15)
+          sudo apt-get install -y -qq clang-18 lld-18 llvm-18 >/dev/null || true
           cmake --version | head -1; ninja --version; java -version 2>&1 | head -1
+          clang++-18 --version | head -1 || echo "WARN: clang++-18 missing"
+          command -v ld.lld >/dev/null 2>&1 || sudo ln -sf "$(command -v ld.lld-18)" /usr/local/bin/ld.lld
 
       - name: Restore OpenHarmony SDK + CLT cache
         id: tc_cache
