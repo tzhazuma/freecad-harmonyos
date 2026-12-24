@@ -179,6 +179,31 @@ jobs:
       - name: "FreeCAD stage: manifest"
         run: bash scripts/build-freecad-ohos.sh manifest
 
+      - name: "Optional: QEMU aarch64 runtime smoke test of the bridge (report-only)"
+        continue-on-error: true
+        env:
+          SDK_DIR: ${{ env.TC_ROOT }}/ohos-sdk
+        run: |
+          set -uo pipefail
+          echo "NOTE: the staged .so files are OHOS-musl binaries; qemu-user with an Alpine musl loader is an approximation used only as an extra runtime signal."
+          sudo apt-get install -y -qq qemu-user-static >/dev/null 2>&1 || true
+          command -v qemu-aarch64-static || { echo "qemu-aarch64-static unavailable; skipping"; exit 0; }
+          curl -sSfL --retry 3 -o /tmp/alpine.tar.gz https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/aarch64/alpine-minirootfs-3.20.3-aarch64.tar.gz || { echo "alpine download failed; skipping"; exit 0; }
+          rm -rf /tmp/alpine && mkdir -p /tmp/alpine && tar -xzf /tmp/alpine.tar.gz -C /tmp/alpine
+          ln -sf libc.musl-aarch64.so.1 /tmp/alpine/lib/libc.so
+          ( curl -sSfL -o /tmp/zlib.apk https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/zlib-1.3.1-r1.apk && tar -xzf /tmp/zlib.apk -C /tmp/alpine 2>/dev/null; \
+            for z in /tmp/alpine/usr/lib/libz.so.1*; do [ -e "$z" ] && ln -sf "$(basename "$z")" /tmp/alpine/usr/lib/libz.so; done ) || echo "zlib apk fetch skipped"
+          R=/tmp/fcrun; rm -rf "$R" && mkdir -p "$R" && cp -r harmony/entry/libs/arm64-v8a/. "$R/"
+          "$SDK_DIR/12/native/llvm/bin/aarch64-unknown-linux-ohos-clang++" -O1 -std=c++17 \
+            -I harmony/entry/src/main/cpp -I work/deps/ohos/include/python3.11 \
+            scripts/smoke_main.cpp harmony/entry/src/main/cpp/bridge_core.cpp \
+            -L "$R" -lFreeCADBase -lFreeCADApp -Wl,-rpath,'$ORIGIN' -o "$R/fc_smoke" || { echo "smoke runner link failed"; exit 0; }
+          F=/tmp/fcsmoke-files; rm -rf "$F" && mkdir -p "$F"
+          cp harmony/entry/src/main/resources/rawfile/fcpython.tar "$F/"
+          set +e
+          timeout 300 qemu-aarch64-static -L /tmp/alpine "$R/fc_smoke" "$F" 2>&1 | tail -70
+          echo "qemu smoke exit: ${PIPESTATUS[0]}"
+
       - name: Sign + verify .hap (hap-sign-tool, OHOS public debug materials)
         env:
           SDK_DIR: ${{ env.TC_ROOT }}/ohos-sdk
