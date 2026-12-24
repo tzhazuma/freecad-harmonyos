@@ -1,0 +1,251 @@
+name: Build FreeCAD HarmonyOS .hap (FreeCAD 26.3 non-GUI core + Part/OCCT + CPython 3.11.9)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag for the signed .hap"
+        default: "v26.3-ohos"
+        type: string
+      deps_tag:
+        description: "Release tag holding fc-ohos-deps-v1.tar.xz"
+        default: "fc-ohos-deps-v1"
+        type: string
+      publish_release:
+        description: "Publish the GitHub release if the .hap is built and verified"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-freecad-ohos-hap
+  cancel-in-progress: false
+
+env:
+  TC_ROOT: ${{ github.workspace }}/.ohos-toolchain
+  WORK: ${{ github.workspace }}/work
+  JOBS: "4"
+  RELEASE_TAG: ${{ github.event.inputs.release_tag || 'v26.3-ohos' }}
+  DEPS_TAG: ${{ github.event.inputs.deps_tag || 'fc-ohos-deps-v1' }}
+
+jobs:
+  hap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space and add swap
+        run: |
+          sudo rm -rf /usr/local/lib/android/sdk /opt/ghc /usr/share/dotnet /usr/local/share/boost \
+            /opt/microsoft /usr/local/share/powershell /opt/hostedtoolcache/CodeQL /usr/local/.ghcup \
+            /usr/share/swift /usr/lib/jvm/temurin-8-jdk-amd64 /usr/lib/jvm/temurin-11-jdk-amd64 \
+            /usr/lib/jvm/temurin-17-jdk-amd64 2>/dev/null || true
+          (sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2) || true
+          df -h / | tail -1; free -h | head -2; nproc
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build cmake bison flex gperf gettext autoconf automake \
+            libtool pkg-config unzip zip ccache patchelf swig python3-venv perl >/dev/null
+          cmake --version | head -1; ninja --version; java -version 2>&1 | head -1
+
+      - name: Restore OpenHarmony SDK + CLT cache
+        id: tc_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.TC_ROOT }}
+          key: ohos-sdk-5.0.0.71-clt-5.0.11.100-v1
+
+      - name: Set up OpenHarmony SDK and CLT (API 12)
+        run: python3 scripts/setup_ohos_toolchain.py --root "$TC_ROOT" --workers 16
+
+      - name: Save OpenHarmony SDK + CLT cache
+        if: always() && steps.tc_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.TC_ROOT }}
+          key: ohos-sdk-5.0.0.71-clt-5.0.11.100-v1
+
+      - name: Restore FreeCAD build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            work/src/FreeCAD
+            work/build/freecad
+          key: freecad-build-v1-${{ github.run_id }}
+          restore-keys: freecad-build-v1-
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.ccache
+          key: fc-ohos-ccache-${{ github.run_id }}
+          restore-keys: fc-ohos-ccache-
+
+      - name: Download + verify + extract dependency prefix (${{ env.DEPS_TAG }})
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p work/dl
+          rm -rf work/deps
+          gh release download "$DEPS_TAG" -R "$GITHUB_REPOSITORY" \
+            -p fc-ohos-deps-v1.tar.xz -p SHA256SUMS-deps.txt -p build-summary-deps.txt -D work/dl --clobber
+          ( cd work/dl && sha256sum -c SHA256SUMS-deps.txt )
+          tar -xJf work/dl/fc-ohos-deps-v1.tar.xz -C work
+          ls work/deps work/deps/ohos/lib | head -20
+          test -f work/deps/ohos/lib/libpython3.11.a
+          test -x work/deps/host/py311/bin/python3.11
+          test -d work/deps/qtwork/ohos/lib/cmake/Qt6
+          cat work/dl/build-summary-deps.txt
+
+      - name: "FreeCAD stage: source + GSL submodule + patches"
+        run: bash scripts/build-freecad-ohos.sh src
+
+      - name: "FreeCAD stage: configure (BUILD_GUI=OFF, Part+Materials)"
+        run: bash scripts/build-freecad-ohos.sh config
+
+      - name: "FreeCAD stage: build FreeCADBase/FreeCADApp/FreeCADMainPy/Materials/Part"
+        run: bash scripts/build-freecad-ohos.sh build
+
+      - name: "FreeCAD stage: stage native libs (stripped) into harmony/entry/libs/arm64-v8a"
+        run: bash scripts/build-freecad-ohos.sh stage
+
+      - name: "FreeCAD stage: rawfile payload fcpython.tar"
+        run: bash scripts/build-freecad-ohos.sh payload
+
+      - name: Save FreeCAD build cache (resume aid)
+        if: always() && hashFiles('work/build/freecad/build.ninja') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            work/src/FreeCAD
+            work/build/freecad
+          key: freecad-build-v1-${{ github.run_id }}
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ccache
+          key: fc-ohos-ccache-${{ github.run_id }}
+
+      - name: Build .hap with hvigor (ArkTS + NAPI libfreecad_napi.so + prebuilt libs)
+        env:
+          SDK_DIR: ${{ env.TC_ROOT }}/ohos-sdk
+          CLT_DIR: ${{ env.TC_ROOT }}/command-line-tools
+        run: |
+          set -euo pipefail
+          export OHOS_BASE_SDK_HOME="$SDK_DIR"
+          export DEVECO_SDK_HOME="$SDK_DIR"
+          export DEVECO_NODE_HOME="$(dirname "$(dirname "$(command -v node)")")"
+          export NODE_HOME="$DEVECO_NODE_HOME"
+          echo "sdk.dir=$SDK_DIR" > harmony/local.properties
+          ls harmony/entry/libs/arm64-v8a | wc -l
+          cd harmony
+          bash "$CLT_DIR/bin/hvigorw" assembleHap --mode module -p product=default --no-daemon 2>&1 | tail -40
+          ls -la entry/build/default/outputs/default/
+
+      - name: Stage built libfreecad_napi.so + inspect HAP contents
+        run: |
+          set -euo pipefail
+          NAPI_SO="harmony/entry/build/default/intermediates/libs/default/arm64-v8a/libfreecad_napi.so"
+          test -f "$NAPI_SO"
+          cp -f "$NAPI_SO" harmony/entry/libs/arm64-v8a/libfreecad_napi.so
+          mkdir -p work/out
+          U="harmony/entry/build/default/outputs/default/entry-default-unsigned.hap"
+          test -f "$U"
+          unzip -l "$U" > work/out/hap-contents.txt
+          grep -c "libs/arm64-v8a/" work/out/hap-contents.txt
+          grep -E "modules.abc|module.json|rawfile|libfreecad_napi|Part.so|FreeCAD.so|libFreeCADBase.so|libFreeCADApp.so|libTKPrim" work/out/hap-contents.txt | head -20
+          du -h "$U"
+
+      - name: "FreeCAD stage: verify closure (ELF64 AArch64, NEEDED closure, symbols)"
+        run: bash scripts/build-freecad-ohos.sh verify
+
+      - name: "FreeCAD stage: manifest"
+        run: bash scripts/build-freecad-ohos.sh manifest
+
+      - name: Sign + verify .hap (hap-sign-tool, OHOS public debug materials)
+        env:
+          SDK_DIR: ${{ env.TC_ROOT }}/ohos-sdk
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          U="harmony/entry/build/default/outputs/default/entry-default-unsigned.hap"
+          O="dist/freecad-26.3-openharmony-arm64.hap"
+          python3 scripts/ohos_sign.py \
+            --unsigned "$U" --out "$O" \
+            --bundle org.freecad.harmonyos \
+            --version-name 26.3 --version-code 260300 \
+            --min-api 12 \
+            --jar "$SDK_DIR/12/toolchains/lib/hap-sign-tool.jar" \
+            --work "$GITHUB_WORKSPACE/dist/sign-work"
+          echo "== signed .hap size =="
+          ls -la "$O"
+          echo "== extract and check signed payload =="
+          rm -rf dist/verify && mkdir -p dist/verify
+          ( cd dist/verify && unzip -q -o ../freecad-26.3-openharmony-arm64.hap )
+          ls -la dist/verify/ets/modules.abc dist/verify/libs/arm64-v8a/libfreecad_napi.so dist/verify/libs/arm64-v8a/Part.so dist/verify/libs/arm64-v8a/FreeCAD.so
+          python3 scripts/check_closure.py \
+            --libs-dir dist/verify/libs/arm64-v8a \
+            --sysroot-lib-dir "$SDK_DIR/12/native/sysroot/usr/lib/aarch64-linux-ohos" \
+            --readelf "$SDK_DIR/12/native/llvm/bin/llvm-readelf" \
+            --nm "$SDK_DIR/12/native/llvm/bin/llvm-nm"
+          ( cd dist && sha256sum freecad-26.3-openharmony-arm64.hap > SHA256SUMS.txt && cat SHA256SUMS.txt )
+
+      - name: Upload build artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: freecad-26.3-openharmony-arm64
+          path: |
+            dist/freecad-26.3-openharmony-arm64.hap
+            dist/SHA256SUMS.txt
+            work/out/hap-contents.txt
+            work/out/freecad-manifest.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: success() && inputs.publish_release == true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          COMMIT="$(cat work/freecad-commit.txt 2>/dev/null || echo unknown)"
+          cat > dist/RELEASE_NOTES.md <<EOF
+          FreeCAD **26.3** non-GUI core (Base + App + Part/OCCT 7.9.3 + Materials) + **CPython 3.11.9** cross-compiled for OpenHarmony 5.0 (API 12, aarch64-unknown-linux-ohos, musl), wrapped in an ArkUI parametric modeling workbench.
+
+          - Upstream source: FreeCAD \`26.3\` (commit \`${COMMIT}\`), patched in \`scripts/patch_freecad.py\`
+          - Cross-compiled deps (\`fc-ohos-deps-v1\`): Qt 6.8.3 (Core/Concurrent/Network/Xml), OpenCASCADE 7.9.3 (shared), CPython 3.11.9 (static libpython3.11.a -fPIC), ICU 74.2, Boost 1.86.0, Xerces-C 3.3.0, yaml-cpp 0.8.0, Eigen 3.4.0, FreeType 2.13.3, HarfBuzz 10.0.1
+          - NAPI bridge: \`libfreecad_napi.so\` (initBridge / runPython / modelPrimitive / exportModel / info) embedding CPython and the real FreeCAD/Part/OCCT modules
+          - ArkUI workbench: primitives, boolean ops, fillet, OCCT tessellation rendered as depth-sorted Lambert-shaded triangles on ArkUI Canvas, STEP/STL/BREP export, FreeCAD Python console
+          - Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+          - Signed offline with the public OpenHarmony debug/application materials (\`hap-sign-tool verify-app\` passed). **Not tested on a physical HarmonyOS device or emulator.**
+          - SHA256 in \`SHA256SUMS.txt\`.
+          EOF
+          if gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --clobber \
+              dist/freecad-26.3-openharmony-arm64.hap dist/SHA256SUMS.txt dist/RELEASE_NOTES.md work/out/freecad-manifest.txt
+          else
+            gh release create "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" \
+              --title "FreeCAD 26.3 non-GUI core + Part/OCCT + CPython 3.11.9 for OpenHarmony arm64 (.hap)" \
+              --notes-file dist/RELEASE_NOTES.md \
+              dist/freecad-26.3-openharmony-arm64.hap dist/SHA256SUMS.txt work/out/freecad-manifest.txt
+          fi
+          gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json url,assets \
+            --jq '{url, assets: [.assets[] | {name, size, digest}]}'
