@@ -40,7 +40,8 @@ Disabled: `BUILD_GUI=OFF` (no Qt Widgets, no Coin3D/Pivy, no OpenGL), and `FEM`,
 | Dependency | Version | Build |
 |---|---|---|
 | Qt (qtbase) | 6.8.3 | host tools (`moc`, `rcc`, …) + OHOS cross `Qt6Core`, `Qt6Concurrent`, `Qt6Network`, `Qt6Xml` (+ `Qt6Gui`/OHOS QPA built but not packaged). Recipe: `qt/build-qtbase-ohos.sh` + `patches/qtbase-6.8.3-ohos.patch` (from `tzhazuma/qt6-openharmony`, cross configure adjusted to keep `network`+`xml` enabled) |
-| OpenCASCADE | 7.9.3 (`V7_9_3`) | shared (`libTK*.so`), `BUILD_MODULE_Visualization=OFF`, Draw/Tcl off, DataExchange (STEP/IGES/STL/GLTF) on, FreeType static |
+| OpenCASCADE | 7.9.3 (`V7_9_3`) | shared (`libTK*.so`), DataExchange on (STEP/IGES/STL/GLTF), Draw/Tcl/VTK/FreeType off; `scripts/patch_occt.py` trims the Visualization module to `TKService`+`TKV3d` (the two platform-independent toolkits that `TKDESTEP`→`TKXCAF` pulls in) and drops the GL/GLES/VTK/D3D renderers |
+| LLVM runtimes | 18.1.8 (`libc++`, `libc++abi`, `libunwind`) | **why**: FreeCAD 26.3 requires C++23 (`std::format`, ranges) and clang ≥ 18, while the OpenHarmony 5.0/6.0 SDK ships clang 15 + incomplete libc++ 15. Cross-built for OHOS musl with upstream `clang-18` + `lld-18` (`cmake/ohos-clang18-runtimes.cmake`), installed to `deps/ohos-clang18`, shipped as `libc++_shared.so` (SONAME preserved, ABI compatible with the NDK-15 built Qt/OCCT libs) |
 | CPython | 3.11.9 | **static** `libpython3.11.a` compiled with `-O2 -fPIC -fno-lto`, builtin stdlib extension modules (`_io`, `math`, `_struct`, `_datetime`, `zlib`, `unicodedata`, `_json`, `_pickle`, `binascii`, `_random`, `_collections`, `itertools`, `_sre`, `array`, `_csv`, `fcntl`, `select`, …), stdlib zipped to `python311.zip` for `zipimport`; host `python3.11` built for `--with-build-python` and FreeCAD's `generate_from_py` |
 | ICU | 74.2 | static (`libicuuc.a`, `libicui18n.a`, `libicudata.a`), host tools + cross with `--with-cross-build` |
 | Boost | 1.86.0 | static (`program_options`, `regex`, `thread`, `date_time`, `iostreams`) + full header tree |
@@ -57,7 +58,7 @@ Disabled: `BUILD_GUI=OFF` (no Qt Widgets, no Coin3D/Pivy, no OpenGL), and `FEM`,
 4. `src/App/Application.cpp` — `getUserHome()` honours `$HOME` before `getpwuid_r()`: OpenHarmony app uids have no `/etc/passwd` entry.
 5. `src/App/ApplicationDirectories.cpp` — `findHomePath()` honours `$FREECAD_HOME_PATH`: in a `.hap` the native libraries live in a read-only directory, so the bridge points FreeCAD's home (`<home>/Mod`, `<home>/Ext`) at the app's writable `filesDir`.
 
-`cmake/ohos-aarch64-toolchain.cmake` drives all CMake cross builds (OHOS NDK clang/clang++, `CMAKE_SYSROOT`, sysroot + deps prefix as the only find roots, host system paths disabled so host x86_64 libs can never leak in).
+`cmake/ohos-aarch64-toolchain.cmake` drives the dependency cross builds (OHOS NDK clang 15/clang++ 15, `CMAKE_SYSROOT`, sysroot + deps prefix as the only find roots, host system paths disabled so host x86_64 libs can never leak in). `cmake/ohos-clang18-toolchain.cmake` is the toolchain for FreeCAD itself: upstream `clang-18`/`lld-18` targeting `aarch64-unknown-linux-ohos` with the OHOS sysroot + NDK 15 resource dir (compiler-rt builtins/crt objects), `-unwindlib=none` (libunwind is inside our `libc++_shared.so`), and libc++ 18 headers/libs from `deps/ohos-clang18`. After `hvigorw assembleHap`, `scripts/hap_replace_lib.py` swaps the NDK-15 `libc++_shared.so` that hvigor bundles for the libc++ 18 runtime before signing.
 
 ### Native bridge — `libfreecad_napi.so` (`harmony/entry/src/main/cpp/`)
 
@@ -76,8 +77,8 @@ Disabled: `BUILD_GUI=OFF` (no Qt Widgets, no Coin3D/Pivy, no OpenGL), and `FEM`,
 
 ## CI workflows
 
-1. `build-fc-deps.yml` (360 min) — sets up the OpenHarmony 5.0.0.71 SDK/CLT, builds Qt 6.8.3 + OCCT + ICU + Boost + Xerces + yaml-cpp + Eigen + FreeType + HarfBuzz + CPython 3.11.9 into `work/deps/{ohos,host,qtwork}`, packs `fc-ohos-deps-v1.tar.xz` and publishes release `fc-ohos-deps-v1`.
-2. `build-freecad-hap.yml` (240 min) — downloads `fc-ohos-deps-v1`, clones FreeCAD `26.3` (+ GSL submodule), applies `patch_freecad.py`, configures and builds `FreeCADBase FreeCADApp FreeCADMainPy Materials Part`, stages stripped libs into `harmony/entry/libs/arm64-v8a` + `rawfile/fcpython.tar`, runs `hvigorw assembleHap`, runs `scripts/check_closure.py` (ELF64 AArch64, exact `NEEDED` closure, symbol resolution against payload + OHOS sysroot stubs, required FreeCAD/OCCT/Python symbols), signs with `scripts/ohos_sign.py` (`verify-app`), re-extracts the signed HAP and re-runs the closure check on its contents, and publishes release `v26.3-ohos` with the `.hap` + `SHA256SUMS.txt`. An optional, report-only QEMU arm64 smoke step runs the same bridge under `qemu-aarch64-static` with an Alpine musl loader (see below).
+1. `build-fc-deps.yml` (360 min) — sets up the OpenHarmony 5.0.0.71 SDK/CLT, installs `clang-18`/`lld-18`/`llvm-18`, builds Qt 6.8.3 + OCCT + ICU + Boost + Xerces + yaml-cpp + Eigen + FreeType + HarfBuzz + CPython 3.11.9 + the LLVM 18.1.8 libc++ runtime into `work/deps/{ohos,host,qtwork,ohos-clang18}`, packs `fc-ohos-deps-v1.tar.xz` and publishes release `fc-ohos-deps-v1`.
+2. `build-freecad-hap.yml` (240 min) — downloads `fc-ohos-deps-v1`, clones FreeCAD `26.3` (+ GSL submodule), applies `patch_freecad.py`, configures (clang-18 + libc++ 18 toolchain) and builds `FreeCADBase FreeCADApp FreeCADMainPy Materials Part`, stages stripped libs into `harmony/entry/libs/arm64-v8a` + `rawfile/fcpython.tar`, runs `hvigorw assembleHap`, swaps `libc++_shared.so` in the unsigned `.hap` for the libc++ 18 runtime, runs `scripts/check_closure.py` (ELF64 AArch64, exact `NEEDED` closure, symbol resolution against payload + OHOS sysroot stubs, required FreeCAD/OCCT/Python symbols), signs with `scripts/ohos_sign.py` (`verify-app`), re-extracts the signed HAP and re-runs the closure check on its contents, and publishes release `v26.3-ohos` with the `.hap` + `SHA256SUMS.txt`. An optional, report-only QEMU arm64 smoke step runs the same bridge under `qemu-aarch64-static` with an Alpine musl loader (see below).
 
 ## Verification
 
@@ -101,14 +102,18 @@ CI-verified on the published `.hap` (see workflow logs of the `v26.3-ohos` run):
 ```
 .github/workflows/build-fc-deps.yml    dependency prefix build + release fc-ohos-deps-v1
 .github/workflows/build-freecad-hap.yml FreeCAD build + .hap + verify + release v26.3-ohos
-cmake/ohos-aarch64-toolchain.cmake     CMake toolchain for OHOS NDK aarch64 musl
+cmake/ohos-aarch64-toolchain.cmake     CMake toolchain for deps (OHOS NDK clang 15, aarch64 musl)
+cmake/ohos-clang18-runtimes.cmake      toolchain for the libc++ 18 runtimes (clang-18, OHOS musl)
+cmake/ohos-clang18-toolchain.cmake     toolchain for FreeCAD itself (clang-18 + libc++ 18, C++23)
 qt/build-qtbase-ohos.sh                Qt 6.8.3 host+cross build recipe (tzhazuma/qt6-openharmony)
 patches/qtbase-6.8.3-ohos.patch        qtbase OHOS port patch (same source)
 toolchains/ohos-aarch64-toolchain.cmake toolchain file used by the Qt recipe
-scripts/build-deps-ohos.sh             builds all cross deps (stages: qt freetype harfbuzz occt icu boost xerces yamlcpp eigen python package)
+scripts/build-deps-ohos.sh             builds all cross deps (stages: qt freetype harfbuzz occt icu boost xerces yamlcpp eigen python libcxx18 package)
+scripts/patch_occt.py                  OCCT 7.9.3 OHOS tweak (Visualization -> TKService+TKV3d)
 scripts/build-freecad-ohos.sh          FreeCAD source/config/build/stage/payload/verify/manifest stages
 scripts/patch_freecad.py               FreeCAD 26.3 OHOS patches (idempotent)
 scripts/make_payload.py                rawfile/fcpython.tar (python311.zip + Mod/Part + Mod/Material + Ext/freecad)
+scripts/hap_replace_lib.py             swaps libc++_shared.so inside the unsigned .hap for libc++ 18
 scripts/check_closure.py               ELF64 AArch64 + NEEDED closure + symbol resolution + key symbols
 scripts/smoke_main.cpp                 standalone smoke runner for the optional QEMU check
 scripts/ohos_sign.py, scripts/setup_ohos_toolchain.py, signing/  (from tzhazuma/harmonyos-ports)

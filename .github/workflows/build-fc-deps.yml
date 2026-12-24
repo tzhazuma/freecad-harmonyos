@@ -24,6 +24,9 @@ env:
   WORK: ${{ github.workspace }}/work
   JOBS: "4"
   RELEASE_TAG: ${{ github.event.inputs.release_tag || 'fc-ohos-deps-v1' }}
+  # ccache 4 on ubuntu-latest defaults to ~/.cache/ccache; keep it inside the workspace so
+  # the actions/cache path is exact for every tool (CMake launcher + autotools).
+  CCACHE_DIR: ${{ github.workspace }}/work/.ccache
 
 jobs:
   deps:
@@ -70,31 +73,76 @@ jobs:
           path: ${{ env.TC_ROOT }}
           key: ohos-sdk-5.0.0.71-clt-5.0.11.100-v1
 
-      - name: Restore deps prefix + downloads cache
-        id: deps_cache
+      - name: Restore downloads + partial work cache
         uses: actions/cache/restore@v4
         with:
           path: |
-            work/deps
             work/dl
-          key: fc-ohos-deps-v1-${{ github.run_id }}
-          restore-keys: fc-ohos-deps-v1-
+            work/deps
+          key: fc-ohos-deps-v2-${{ github.run_id }}
+          restore-keys: fc-ohos-deps-v2-
 
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
-          path: ~/.ccache
-          key: fc-ohos-ccache-${{ github.run_id }}
-          restore-keys: fc-ohos-ccache-
+          path: work/.ccache
+          key: fc-ccache-v2-${{ github.run_id }}
+          restore-keys: fc-ccache-v2-
+
+      # ── Qt 6.8.3 (host tools + OHOS cross: Core/Concurrent/Network/Xml/Gui) ──
+      - name: Restore Qt prefix cache
+        id: qt_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            work/deps/qtwork/ohos
+            work/deps/qtwork/host
+          key: fc-prefix-qt-v1
+          restore-keys: fc-prefix-qt-
 
       - name: "Stage: Qt 6.8.3 (Core/Concurrent/Network/Xml + host tools)"
         run: bash scripts/build-deps-ohos.sh qt
 
+      - name: Save Qt prefix cache
+        if: always() && steps.qt_cache.outputs.cache-hit != 'true' && hashFiles('work/deps/qtwork/ohos/lib/libQt6Xml.so.6.8.3') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            work/deps/qtwork/ohos
+            work/deps/qtwork/host
+          key: fc-prefix-qt-v1
+
+      # ── FreeType + HarfBuzz ──
       - name: "Stage: FreeType 2.13.3 + HarfBuzz 10.0.1"
         run: bash scripts/build-deps-ohos.sh freetype harfbuzz
 
+      # ── OpenCASCADE 7.9.3 ──
+      - name: Restore OCCT prefix cache
+        id: occt_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: work/deps/ohos
+          key: fc-prefix-occt-v1
+          restore-keys: fc-prefix-occt-
+
       - name: "Stage: OpenCASCADE 7.9.3"
         run: bash scripts/build-deps-ohos.sh occt
+
+      - name: Save OCCT prefix cache
+        if: always() && steps.occt_cache.outputs.cache-hit != 'true' && hashFiles('work/deps/ohos/lib/libTKBRep.so') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: work/deps/ohos
+          key: fc-prefix-occt-v1
+
+      # ── ICU + Boost + Xerces + yaml-cpp + Eigen ──
+      - name: Restore libs prefix cache
+        id: libs_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: work/deps/ohos
+          key: fc-prefix-libs-v1
+          restore-keys: fc-prefix-libs-
 
       - name: "Stage: ICU 74.2"
         run: bash scripts/build-deps-ohos.sh icu
@@ -102,12 +150,56 @@ jobs:
       - name: "Stage: Boost 1.86.0 + Xerces-C 3.3.0 + yaml-cpp 0.8.0 + Eigen 3.4.0"
         run: bash scripts/build-deps-ohos.sh boost xerces yamlcpp eigen
 
+      - name: Save libs prefix cache (ICU + Boost + Xerces + yaml-cpp + Eigen)
+        if: always() && steps.libs_cache.outputs.cache-hit != 'true' && hashFiles('work/deps/ohos/lib/libxerces-c.a') != '' && hashFiles('work/deps/ohos/lib/libicui18n.a') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: work/deps/ohos
+          key: fc-prefix-libs-v1
+
+      # ── CPython 3.11.9 (host + static OHOS libpython3.11.a + stdlib zip) ──
+      - name: Restore Python prefix cache
+        id: py_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            work/deps/ohos
+            work/deps/host
+          key: fc-prefix-py-v1
+          restore-keys: fc-prefix-py-
+
       - name: "Stage: CPython 3.11.9 (host + static OHOS libpython3.11.a)"
         run: bash scripts/build-deps-ohos.sh python
+
+      - name: Save Python prefix cache
+        if: always() && steps.py_cache.outputs.cache-hit != 'true' && hashFiles('work/deps/ohos/lib/libpython3.11.a') != '' && hashFiles('work/deps/ohos/lib/python311.zip') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            work/deps/ohos
+            work/deps/host
+          key: fc-prefix-py-v1
+
+      # ── libc++ 18 runtime (clang-18) ──
+      - name: Restore libcxx18 prefix cache
+        id: cxx18_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: work/deps/ohos-clang18
+          key: fc-prefix-libcxx18-v1
+          restore-keys: fc-prefix-libcxx18-
 
       - name: "Stage: libc++ 18 runtime for OHOS (clang-18, C++23 std::format for FreeCAD)"
         run: bash scripts/build-deps-ohos.sh libcxx18
 
+      - name: Save libcxx18 prefix cache
+        if: always() && steps.cxx18_cache.outputs.cache-hit != 'true' && hashFiles('work/deps/ohos-clang18/lib/libc++_shared.so') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: work/deps/ohos-clang18
+          key: fc-prefix-libcxx18-v1
+
+      # ── package ──
       - name: "Stage: package prefix tarball"
         run: bash scripts/build-deps-ohos.sh package
 
@@ -115,17 +207,17 @@ jobs:
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: ~/.ccache
-          key: fc-ohos-ccache-${{ github.run_id }}
+          path: work/.ccache
+          key: fc-ccache-v2-${{ github.run_id }}
 
-      - name: Save deps prefix + downloads cache (resume aid)
-        if: always() && hashFiles('work/deps/**') != ''
+      - name: Save downloads + partial work cache (resume aid)
+        if: always() && hashFiles('work/dl/**') != ''
         uses: actions/cache/save@v4
         with:
           path: |
-            work/deps
             work/dl
-          key: fc-ohos-deps-v1-${{ github.run_id }}
+            work/deps
+          key: fc-ohos-deps-v2-${{ github.run_id }}
 
       - name: Upload deps artifact
         if: always() && hashFiles('work/out/fc-ohos-deps-v1.tar.xz') != ''
@@ -148,7 +240,7 @@ jobs:
           OUT="$WORK/out"
           NOTES="FreeCAD HarmonyOS dependency prefix (OpenHarmony 5.0 API 12, aarch64-unknown-linux-ohos musl).
           - Qt 6.8.3 (Core/Concurrent/Network/Xml/Gui + host tools, tzhazuma/qt6-openharmony build recipe + qtbase-6.8.3-ohos.patch)
-          - OpenCASCADE 7.9.3 (shared), CPython 3.11.9 (static libpython3.11.a -fPIC + python311.zip), ICU 74.2, Boost 1.86.0, Xerces-C 3.3.0, yaml-cpp 0.8.0, Eigen 3.4.0, FreeType 2.13.3, HarfBuzz 10.0.1
+          - OpenCASCADE 7.9.3 (shared; Visualization trimmed to TKService+TKV3d, Freetype off, DataExchange on), CPython 3.11.9 (static libpython3.11.a -fPIC + python311.zip), ICU 74.2, Boost 1.86.0, Xerces-C 3.3.0, yaml-cpp 0.8.0, Eigen 3.4.0, FreeType 2.13.3, HarfBuzz 10.0.1
           - LLVM 18.1.8 runtimes (libc++/libc++abi/libunwind) cross-built for OHOS musl with clang-18 as deps/ohos-clang18 (libc++_shared.so + libc++ 18 headers; FreeCAD 26.3 needs C++23 std::format while the OHOS SDK ships clang/libc++ 15)
           - Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
           - Extract to \`work/deps\` in the repository workspace (paths embedded in CMake packages assume that location)."
@@ -157,7 +249,7 @@ jobs:
               "$OUT/fc-ohos-deps-v1.tar.xz" "$OUT/SHA256SUMS-deps.txt" "$OUT/build-summary-deps.txt"
           else
             gh release create "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" \
-              --title "FreeCAD OHOS deps v1 (Qt6.8.3, OCCT 7.9.3, CPython 3.11.9, Boost 1.86, ICU 74.2)" \
+              --title "FreeCAD OHOS deps v1 (Qt6.8.3, OCCT 7.9.3, CPython 3.11.9, Boost 1.86, ICU 74.2, libc++ 18)" \
               --notes "$NOTES" \
               "$OUT/fc-ohos-deps-v1.tar.xz" "$OUT/SHA256SUMS-deps.txt" "$OUT/build-summary-deps.txt"
           fi
