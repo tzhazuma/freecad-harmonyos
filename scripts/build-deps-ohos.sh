@@ -50,7 +50,7 @@ fi
 
 log() { printf '\n=== %s ===\n' "$*"; }
 tail_log() { echo "---- tail $1 (last ${2:-60} lines) ----"; tail -n "${2:-60}" "$1" || true; echo "----"; }
-die_log() { echo "STAGE FAILED: $1"; tail_log "$2" "${3:-60}"; exit 1; }
+die_log() { echo "STAGE FAILED: $1"; echo "---- errors in $2 ----"; grep -a -E "error:|fatal error|FAILED:|undefined symbol|ld.lld|***" "$2" 2>/dev/null | head -25 || true; echo "---- tail $2 ----"; tail -n "${3:-60}" "$2" || true; exit 1; }
 
 fetch() { # url dest
     local url="$1" dest="$2"
