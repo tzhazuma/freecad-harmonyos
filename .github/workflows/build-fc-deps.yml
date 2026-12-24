@@ -111,7 +111,7 @@ jobs:
           key: fc-ohos-ccache-${{ github.run_id }}
 
       - name: Save deps prefix + downloads cache (resume aid)
-        if: always() && hashFiles('work/deps/qtwork/src-cache/qtbase-v6.8.3.tar.gz', 'work/deps/ohos/lib/libTKernel.so', 'work/deps/ohos/lib/libpython3.11.a') != ''
+        if: always() && hashFiles('work/deps/**') != ''
         uses: actions/cache/save@v4
         with:
           path: |
