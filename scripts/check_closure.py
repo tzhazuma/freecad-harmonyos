@@ -138,16 +138,25 @@ def main():
         ("Part.so", "PyInit_Part"),
         ("FreeCAD.so", "PyInit_FreeCAD"),
         ("Materials.so", "PyInit_Materials"),
-        ("libTKBRep.so", "BRepBuilderAPI_MakeEdge"),
-        ("libTKPrim.so", "BRepPrimAPI_MakeBox"),
-        ("libTKSTEP.so", "STEPControl_Writer"),
+        ("libTK*", "BRepBuilderAPI_MakeEdge"),
+        ("libTK*", "BRepPrimAPI_MakeBox"),
+        ("libTK*", "STEPControl_Writer"),
+        ("libTK*", "StlAPI_Writer"),
         ("libQt6Core.so.6", "QCoreApplication"),
         ("libfreecad_napi.so", "fc_init"),
         ("libfreecad_napi.so", "fc_model_primitive"),
         ("libfreecad_napi.so", "fc_run_python"),
     ]
     for lib, sym in required:
-        if lib not in defined_map:
+        if lib.endswith("*"):
+            prefix = lib[:-1]
+            pool = set()
+            for name in defined_map:
+                if name.startswith(prefix):
+                    pool |= defined_map[name]
+            if not any(sym in s for s in pool):
+                fails.append(f"REQUIRED SYMBOL MISSING: {sym} in any {lib}")
+        elif lib not in defined_map:
             fails.append(f"REQUIRED LIB MISSING: {lib}")
         elif sym not in defined_map[lib]:
             # symbol may be C++ mangled: search substring fallback
