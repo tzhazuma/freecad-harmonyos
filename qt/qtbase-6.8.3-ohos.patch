@@ -1,0 +1,3364 @@
+diff --git a/cmake/QtPlatformSupport.cmake b/cmake/QtPlatformSupport.cmake
+index 9f8498e4..53f80f9f 100644
+--- a/cmake/QtPlatformSupport.cmake
++++ b/cmake/QtPlatformSupport.cmake
+@@ -10,6 +10,11 @@ function(qt_set01 result)
+ endfunction()
+ 
+ qt_set01(LINUX CMAKE_SYSTEM_NAME STREQUAL "Linux")
++# OpenHarmony (OHOS): detected from the compiler target triple (e.g.
++# aarch64-unknown-linux-ohos) or from an explicit -DOHOS=ON (set by the toolchain file).
++qt_set01(OHOS CMAKE_C_COMPILER_TARGET MATCHES "ohos"
++               OR CMAKE_CXX_COMPILER_TARGET MATCHES "ohos"
++               OR OHOS)
+ qt_set01(HPUX CMAKE_SYSTEM_NAME STREQUAL "HPUX")
+ qt_set01(ANDROID CMAKE_SYSTEM_NAME STREQUAL "Android")  # FIXME: How to identify this?
+ qt_set01(INTEGRITY CMAKE_SYSTEM_NAME STREQUAL "Integrity") # FIXME: How to identify this?
+diff --git a/mkspecs/linux-ohos-clang/qmake.conf b/mkspecs/linux-ohos-clang/qmake.conf
+new file mode 100755
+index 00000000..b49cb880
+--- /dev/null
++++ b/mkspecs/linux-ohos-clang/qmake.conf
+@@ -0,0 +1,52 @@
++#
++# qmake configuration for cross-building Qt with the OpenHarmony 5.0 NDK (Clang 15, musl).
++#
++# Target triple: aarch64-unknown-linux-ohos
++# Toolchain:     <OHOS_SDK>/native/llvm/bin/aarch64-unknown-linux-ohos-clang(++)
++# Sysroot:       <OHOS_SDK>/native/sysroot
++#
++# OHOS_NDK_LLVM must point at <OHOS_SDK>/native/llvm/bin when using qmake companion files.
++#
++
++MAKEFILE_GENERATOR      = UNIX
++CONFIG                 += incremental
++QMAKE_INCREMENTAL_STYLE = sublib
++
++QMAKE_PLATFORM          = linux ohos
++
++include(../common/linux.conf)
++include(../common/gcc-base-unix.conf)
++include(../common/clang.conf)
++
++OHOS_NDK_LLVM           = $$(OHOS_NDK_LLVM)
++!isEmpty(OHOS_NDK_LLVM) {
++    QMAKE_CC            = $$OHOS_NDK_LLVM/aarch64-unknown-linux-ohos-clang
++    QMAKE_CXX           = $$OHOS_NDK_LLVM/aarch64-unknown-linux-ohos-clang++
++    QMAKE_LINK          = $$QMAKE_CXX
++    QMAKE_LINK_C        = $$QMAKE_CC
++    QMAKE_AR            = $$OHOS_NDK_LLVM/llvm-ar cqs
++    QMAKE_RANLIB        = $$OHOS_NDK_LLVM/llvm-ranlib
++    QMAKE_NM            = $$OHOS_NDK_LLVM/llvm-nm -P
++    QMAKE_STRIP         = $$OHOS_NDK_LLVM/llvm-strip
++    QMAKE_OBJCOPY       = $$OHOS_NDK_LLVM/llvm-objcopy
++}
++
++QMAKE_CFLAGS_THREAD    += -D_REENTRANT
++QMAKE_CXXFLAGS_THREAD  += $$QMAKE_CFLAGS_THREAD
++
++QMAKE_LFLAGS          += -Wl,--build-id=sha1 -Wl,-z,noexecstack
++QMAKE_LFLAGS_SHLIB    += -Wl,--no-undefined -shared
++QMAKE_LFLAGS_PLUGIN    = $$QMAKE_LFLAGS_SHLIB
++QMAKE_LFLAGS_NOUNDEF  += -Wl,--no-undefined
++
++QMAKE_INCDIR_X11       =
++QMAKE_LIBDIR_X11       =
++QMAKE_INCDIR_OPENGL    =
++QMAKE_LIBDIR_OPENGL    =
++QMAKE_LIBS_X11         =
++QMAKE_LIBS_OPENGL      =
++QMAKE_LIBS_EGL         = -lEGL
++QMAKE_LIBS_OPENGL_ES2  = -lGLESv2
++QMAKE_LIBS_THREAD      =
++
++load(qt_config)
+diff --git a/mkspecs/linux-ohos-clang/qplatformdefs.h b/mkspecs/linux-ohos-clang/qplatformdefs.h
+new file mode 100755
+index 00000000..7708f920
+--- /dev/null
++++ b/mkspecs/linux-ohos-clang/qplatformdefs.h
+@@ -0,0 +1,50 @@
++// Copyright (C) 2016 The Qt Company Ltd.
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef QPLATFORMDEFS_H
++#define QPLATFORMDEFS_H
++
++// Get Qt defines/settings
++
++#include "qglobal.h"
++
++// Set any POSIX/XOPEN defines at the top of this file to turn on specific APIs
++
++#ifndef _GNU_SOURCE
++#  define _GNU_SOURCE
++#endif
++
++#include <unistd.h>
++
++// OpenHarmony uses musl libc. The standard POSIX/Linux headers below are provided by
++// the OHOS SDK sysroot (usr/include).
++
++#include <features.h>
++#include <pthread.h>
++#include <dirent.h>
++#include <fcntl.h>
++#include <grp.h>
++#include <pwd.h>
++#include <signal.h>
++#include <dlfcn.h>
++
++#include <sys/types.h>
++#include <sys/ioctl.h>
++#include <sys/ipc.h>
++#include <sys/time.h>
++#include <sys/shm.h>
++#include <sys/socket.h>
++#include <sys/stat.h>
++#include <sys/wait.h>
++#include <netinet/in.h>
++
++#define QT_USE_XOPEN_LFS_EXTENSIONS
++#include "../common/posix/qplatformdefs.h"
++
++#if defined(_XOPEN_SOURCE) && (_XOPEN_SOURCE >= 500)
++#define QT_SNPRINTF             ::snprintf
++#define QT_VSNPRINTF            ::vsnprintf
++#endif
++
++#endif // QPLATFORMDEFS_H
+diff --git a/src/corelib/global/qsystemdetection.h b/src/corelib/global/qsystemdetection.h
+index 0cbcef27..fdd8a1e4 100644
+--- a/src/corelib/global/qsystemdetection.h
++++ b/src/corelib/global/qsystemdetection.h
+@@ -37,6 +37,7 @@
+      BSD4     - Any BSD 4.4 system
+      UNIX     - Any UNIX BSD/SYSV system
+      ANDROID  - Android platform
++     OHOS     - OpenHarmony (OHOS / HarmonyOS)
+      HAIKU    - Haiku
+      WEBOS    - LG WebOS
+      WASM     - WebAssembly
+@@ -96,6 +97,9 @@
+ #  define Q_OS_HPUX
+ #elif defined(__EMSCRIPTEN__)
+ #  define Q_OS_WASM
++#elif defined(__OHOS__)
++#  define Q_OS_OHOS
++#  define Q_OS_LINUX
+ #elif defined(__linux__) || defined(__linux)
+ #  define Q_OS_LINUX
+ #elif defined(__FreeBSD__) || defined(__DragonFly__) || defined(__FreeBSD_kernel__)
+diff --git a/src/corelib/io/qprocess_unix.cpp b/src/corelib/io/qprocess_unix.cpp
+index 8be50e6a..de4bf561 100644
+--- a/src/corelib/io/qprocess_unix.cpp
++++ b/src/corelib/io/qprocess_unix.cpp
+@@ -110,7 +110,7 @@ namespace QtVforkSafe {
+ //
+ // All other functions called in the child side are vfork-safe, provided that
+ // PThread cancellation is disabled and Unix signals are blocked.
+-#if defined(__MUSL__)
++#if defined(__MUSL__) && !defined(Q_OS_OHOS)
+ #  define LIBC_PREFIX   __libc_
+ #elif defined(Q_OS_FREEBSD)
+ // will cause QtCore to link to ELF version "FBSDprivate_1.0"
+@@ -342,7 +342,7 @@ private:
+         Q_UNREACHABLE_RETURN(-1);
+     }
+ 
+-#if defined(PTHREAD_CANCEL_DISABLE)
++#if defined(PTHREAD_CANCEL_DISABLE) && !defined(Q_OS_OHOS)
+     int oldstate = PTHREAD_CANCEL_DISABLE;
+     void disableThreadCancellations() noexcept
+     {
+diff --git a/src/corelib/thread/qthread_unix.cpp b/src/corelib/thread/qthread_unix.cpp
+index 0db9bb53..6a3a1e68 100644
+--- a/src/corelib/thread/qthread_unix.cpp
++++ b/src/corelib/thread/qthread_unix.cpp
+@@ -326,7 +326,7 @@ void terminate_on_exception(T &&t)
+ 
+ void *QThreadPrivate::start(void *arg)
+ {
+-#ifdef PTHREAD_CANCEL_DISABLE
++#if defined(PTHREAD_CANCEL_DISABLE) && !defined(Q_OS_OHOS)
+     pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, nullptr);
+ #endif
+     QThread *thr = reinterpret_cast<QThread *>(arg);
+@@ -368,7 +368,7 @@ void *QThreadPrivate::start(void *arg)
+ #endif
+ 
+         emit thr->started(QThread::QPrivateSignal());
+-#ifdef PTHREAD_CANCEL_DISABLE
++#if defined(PTHREAD_CANCEL_DISABLE) && !defined(Q_OS_OHOS)
+         pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, nullptr);
+         pthread_testcancel();
+ #endif
+@@ -390,7 +390,7 @@ void QThreadPrivate::finish()
+         // Disable cancellation; we're already in the finishing touches of this
+         // thread, and we don't want cleanup to be disturbed by
+         // abi::__forced_unwind being thrown from all kinds of functions.
+-#ifdef PTHREAD_CANCEL_DISABLE
++#if defined(PTHREAD_CANCEL_DISABLE) && !defined(Q_OS_OHOS)
+         pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, nullptr);
+ #endif
+ 
+@@ -417,7 +417,7 @@ void QThreadPrivate::cleanup()
+ 
+         // Disable cancellation again: we did it above, but some user code
+         // running between finish() and cleanup() may have turned them back on.
+-#ifdef PTHREAD_CANCEL_DISABLE
++#if defined(PTHREAD_CANCEL_DISABLE) && !defined(Q_OS_OHOS)
+         pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, nullptr);
+ #endif
+ 
+@@ -811,7 +811,7 @@ void QThread::start(Priority priority)
+ 
+ void QThread::terminate()
+ {
+-#if !defined(Q_OS_ANDROID)
++#if !defined(Q_OS_ANDROID) && !defined(Q_OS_OHOS)
+     Q_D(QThread);
+     QMutexLocker locker(&d->mutex);
+ 
+@@ -878,7 +878,7 @@ void QThread::setTerminationEnabled(bool enabled)
+                "Current thread was not started with QThread.");
+ 
+     Q_UNUSED(thr);
+-#if defined(Q_OS_ANDROID)
++#if defined(Q_OS_ANDROID) || defined(Q_OS_OHOS)
+     Q_UNUSED(enabled);
+ #else
+     pthread_setcancelstate(enabled ? PTHREAD_CANCEL_ENABLE : PTHREAD_CANCEL_DISABLE, nullptr);
+diff --git a/src/gui/CMakeLists.txt b/src/gui/CMakeLists.txt
+index 2cc72625..88282aa1 100644
+--- a/src/gui/CMakeLists.txt
++++ b/src/gui/CMakeLists.txt
+@@ -27,6 +27,8 @@ if (QT_FEATURE_gui)
+         set(_default_platform "haiku")
+     elseif(WASM)
+         set(_default_platform "wasm")
++    elseif(OHOS)
++        set(_default_platform "ohos")
+     else()
+         set(_default_platform "xcb")
+     endif()
+diff --git a/src/plugins/platforms/CMakeLists.txt b/src/plugins/platforms/CMakeLists.txt
+index 69071a22..eb8d5c89 100644
+--- a/src/plugins/platforms/CMakeLists.txt
++++ b/src/plugins/platforms/CMakeLists.txt
+@@ -4,6 +4,9 @@
+ if(ANDROID)
+     add_subdirectory(android)
+ endif()
++if(OHOS)
++    add_subdirectory(ohos)
++endif()
+ if(NOT ANDROID AND NOT WASM)
+     add_subdirectory(minimal)
+ endif()
+diff --git a/src/plugins/platforms/ohos/CMakeLists.txt b/src/plugins/platforms/ohos/CMakeLists.txt
+new file mode 100755
+index 00000000..01617367
+--- /dev/null
++++ b/src/plugins/platforms/ohos/CMakeLists.txt
+@@ -0,0 +1,65 @@
++# Copyright (C) 2026 tzhazuma
++# SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#####################################################################
++## QOhosIntegrationPlugin Plugin:
++#####################################################################
++
++qt_find_package(EGL)
++
++if(NOT TARGET EGL::EGL AND NOT EGL_LIBRARY)
++    message(FATAL_ERROR "The OpenHarmony QPA plugin requires libEGL (EGL::EGL) from the OpenHarmony sysroot")
++endif()
++
++# Public OpenHarmony NDK shared libraries (stubs shipped in the OHOS SDK sysroot).
++#   native_window : OH_NativeWindow_* (external_window.h)
++#   ace_ndk.z     : OH_NativeXComponent_* (native_interface_xcomponent.h)
++#   native_vsync  : OH_NativeVSync_* (native_vsync.h)
++#   hilog_ndk.z   : OH_LOG_Print (log.h)
++set(OHOS_NDK_LIBS
++    native_window
++    ace_ndk.z
++    native_vsync
++    hilog_ndk.z
++)
++
++qt_internal_add_plugin(QOhosIntegrationPlugin
++    OUTPUT_NAME qohos
++    PLUGIN_TYPE platforms
++    DEFAULT_IF "ohos" IN_LIST QT_QPA_PLATFORMS
++    SOURCES
++        main.cpp
++        qohosintegration.h qohosintegration.cpp
++        qohoswindow.h qohoswindow.cpp
++        qohosscreen.h qohosscreen.cpp
++        qohosbackingstore.h qohosbackingstore.cpp
++        qohoseglcontext.h qohoseglcontext.cpp
++        qohoseventdispatcher.h qohoseventdispatcher.cpp
++        qohosfontdatabase.h qohosfontdatabase.cpp
++        qohostheme.h qohostheme.cpp
++        qohosclipboard.h qohosclipboard.cpp
++        qohosinputcontext.h qohosinputcontext.cpp
++        qohosservices.h qohosservices.cpp
++        qohosnativeinterface.h qohosnativeinterface.cpp
++        qohosxcomponent.h qohosxcomponent.cpp
++        qohoskeyconverter.h qohoskeyconverter.cpp
++    DEFINES
++        # Makes <EGL/eglplatform.h> use "struct NativeWindow *" (i.e. OHNativeWindow *)
++        # as EGLNativeWindowType instead of falling back to the desktop X11 typedefs.
++        OHOS_PLATFORM
++    LIBRARIES
++        Qt::Core
++        Qt::CorePrivate
++        Qt::Gui
++        Qt::GuiPrivate
++        EGL::EGL
++        ${OHOS_NDK_LIBS}
++)
++
++## Scopes:
++#####################################################################
++
++qt_internal_extend_target(QOhosIntegrationPlugin CONDITION NOT QT_FEATURE_opengl
++    LIBRARIES
++        EGL::EGL
++)
+diff --git a/src/plugins/platforms/ohos/main.cpp b/src/plugins/platforms/ohos/main.cpp
+new file mode 100755
+index 00000000..41b095f6
+--- /dev/null
++++ b/src/plugins/platforms/ohos/main.cpp
+@@ -0,0 +1,36 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++//
++// OpenHarmony (OHOS) platform integration plugin entry point.
++//
++// The plugin is modeled after Qt's own QPA plugins (minimal/offscreen/android) and
++// the OpenHarmony Qt ports published by OpenHarmony SIG Qt and the upstream Qt OHOS
++// port (see README.md for references and license notes).
++
++#include <qpa/qplatformintegrationplugin.h>
++#include "qohosintegration.h"
++
++QT_BEGIN_NAMESPACE
++
++using namespace Qt::StringLiterals;
++
++class QOhosIntegrationPlugin : public QPlatformIntegrationPlugin
++{
++    Q_OBJECT
++    Q_PLUGIN_METADATA(IID QPlatformIntegrationFactoryInterface_iid FILE "ohos.json")
++
++public:
++    QPlatformIntegration *create(const QString &system, const QStringList &paramList) override;
++};
++
++QPlatformIntegration *QOhosIntegrationPlugin::create(const QString &system, const QStringList &paramList)
++{
++    if (!system.compare("ohos"_L1, Qt::CaseInsensitive))
++        return new QOhosIntegration(paramList);
++
++    return nullptr;
++}
++
++QT_END_NAMESPACE
++
++#include "main.moc"
+diff --git a/src/plugins/platforms/ohos/ohos.json b/src/plugins/platforms/ohos/ohos.json
+new file mode 100755
+index 00000000..e1f21e47
+--- /dev/null
++++ b/src/plugins/platforms/ohos/ohos.json
+@@ -0,0 +1,3 @@
++{
++    "Keys": [ "ohos" ]
++}
+diff --git a/src/plugins/platforms/ohos/qohosbackingstore.cpp b/src/plugins/platforms/ohos/qohosbackingstore.cpp
+new file mode 100755
+index 00000000..8d85037d
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosbackingstore.cpp
+@@ -0,0 +1,62 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#include "qohosbackingstore.h"
++#include "qohoswindow.h"
++
++#include <QtGui/QWindow>
++
++QT_BEGIN_NAMESPACE
++
++QOhosBackingStore::QOhosBackingStore(QWindow *window)
++    : QPlatformBackingStore(window)
++{
++    ensureImage(window->size());
++}
++
++QOhosBackingStore::~QOhosBackingStore() = default;
++
++void QOhosBackingStore::ensureImage(const QSize &size)
++{
++    const QSize target = size.isEmpty() ? QSize(1, 1) : size;
++    if (m_image.size() == target)
++        return;
++    m_image = QImage(target, QImage::Format_ARGB32_Premultiplied);
++    if (window())
++        m_image.setDevicePixelRatio(window()->devicePixelRatio());
++    m_image.fill(Qt::transparent);
++}
++
++QPaintDevice *QOhosBackingStore::paintDevice()
++{
++    return &m_image;
++}
++
++void QOhosBackingStore::flush(QWindow *window, const QRegion &region, const QPoint &offset)
++{
++    if (!window || m_image.isNull())
++        return;
++
++    auto *platformWindow = static_cast<QOhosWindow *>(window->handle());
++    if (!platformWindow)
++        return;
++
++    platformWindow->flushRaster(m_image, region, offset);
++}
++
++void QOhosBackingStore::resize(const QSize &size, const QRegion &staticContents)
++{
++    Q_UNUSED(staticContents);
++    ensureImage(size);
++}
++
++bool QOhosBackingStore::scroll(const QRegion &area, int dx, int dy)
++{
++    Q_UNUSED(area);
++    Q_UNUSED(dx);
++    Q_UNUSED(dy);
++    // No accelerated scroll: report failure so that Qt repaints the exposed region.
++    return false;
++}
++
++QT_END_NAMESPACE
+diff --git a/src/plugins/platforms/ohos/qohosbackingstore.h b/src/plugins/platforms/ohos/qohosbackingstore.h
+new file mode 100755
+index 00000000..d2d90380
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosbackingstore.h
+@@ -0,0 +1,35 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef QOHOSBACKINGSTORE_H
++#define QOHOSBACKINGSTORE_H
++
++#include <qpa/qplatformbackingstore.h>
++
++#include <QtGui/QImage>
++
++QT_BEGIN_NAMESPACE
++
++// Raster backing store for the OHOS QPA plugin. Paints into a QImage which is copied into
++// an OHNativeWindowBuffer when flushed (see QOhosWindow::flushRaster()).
++class QOhosBackingStore : public QPlatformBackingStore
++{
++public:
++    explicit QOhosBackingStore(QWindow *window);
++    ~QOhosBackingStore() override;
++
++    QPaintDevice *paintDevice() override;
++    void flush(QWindow *window, const QRegion &region, const QPoint &offset) override;
++    void resize(const QSize &size, const QRegion &staticContents) override;
++    bool scroll(const QRegion &area, int dx, int dy) override;
++    QImage toImage() const override { return m_image; }
++
++private:
++    void ensureImage(const QSize &size);
++
++    QImage m_image;
++};
++
++QT_END_NAMESPACE
++
++#endif // QOHOSBACKINGSTORE_H
+diff --git a/src/plugins/platforms/ohos/qohosclipboard.cpp b/src/plugins/platforms/ohos/qohosclipboard.cpp
+new file mode 100755
+index 00000000..512f985a
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosclipboard.cpp
+@@ -0,0 +1,37 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#include "qohosclipboard.h"
++
++QT_BEGIN_NAMESPACE
++
++QOhosClipboard::QOhosClipboard() = default;
++
++QOhosClipboard::~QOhosClipboard() = default;
++
++QMimeData *QOhosClipboard::mimeData(QClipboard::Mode mode)
++{
++    if (mode != QClipboard::Clipboard)
++        return nullptr;
++    return QPlatformClipboard::mimeData(mode);
++}
++
++void QOhosClipboard::setMimeData(QMimeData *data, QClipboard::Mode mode)
++{
++    if (mode != QClipboard::Clipboard)
++        return;
++    QPlatformClipboard::setMimeData(data, mode);
++}
++
++bool QOhosClipboard::supportsMode(QClipboard::Mode mode) const
++{
++    return mode == QClipboard::Clipboard;
++}
++
++bool QOhosClipboard::ownsMode(QClipboard::Mode mode) const
++{
++    // The backing storage is in-process, so the application owns the data it set.
++    return mode == QClipboard::Clipboard;
++}
++
++QT_END_NAMESPACE
+diff --git a/src/plugins/platforms/ohos/qohosclipboard.h b/src/plugins/platforms/ohos/qohosclipboard.h
+new file mode 100755
+index 00000000..f9a8b581
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosclipboard.h
+@@ -0,0 +1,29 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef QOHOSCLIPBOARD_H
++#define QOHOSCLIPBOARD_H
++
++#include <qpa/qplatformclipboard.h>
++
++QT_BEGIN_NAMESPACE
++
++// In-process clipboard using Qt's generic QPlatformClipboard storage (q_clipboardData()).
++// Cross-application clipboard sharing would require OpenHarmony's pasteboard NDK
++// (libpasteboard.z.so), which is outside the public SDK sysroot used by this port;
++// the class is structured so a pasteboard backend can be plugged in later.
++class QOhosClipboard : public QPlatformClipboard
++{
++public:
++    QOhosClipboard();
++    ~QOhosClipboard() override;
++
++    QMimeData *mimeData(QClipboard::Mode mode = QClipboard::Clipboard) override;
++    void setMimeData(QMimeData *data, QClipboard::Mode mode = QClipboard::Clipboard) override;
++    bool supportsMode(QClipboard::Mode mode) const override;
++    bool ownsMode(QClipboard::Mode mode) const override;
++};
++
++QT_END_NAMESPACE
++
++#endif // QOHOSCLIPBOARD_H
+diff --git a/src/plugins/platforms/ohos/qohoseglcontext.cpp b/src/plugins/platforms/ohos/qohoseglcontext.cpp
+new file mode 100755
+index 00000000..0e3445d9
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohoseglcontext.cpp
+@@ -0,0 +1,31 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#include "qohoseglcontext.h"
++#include "qohoswindow.h"
++
++#include <QtGui/QSurface>
++#include <QtGui/private/qeglpbuffer_p.h>
++
++QT_BEGIN_NAMESPACE
++
++QOhosEGLContext::QOhosEGLContext(const QSurfaceFormat &format, QPlatformOpenGLContext *share,
++                                 EGLDisplay display)
++    : QEGLPlatformContext(format, share, display, nullptr)
++{
++}
++
++EGLSurface QOhosEGLContext::eglSurfaceForPlatformSurface(QPlatformSurface *surface)
++{
++    if (surface->surface()->surfaceClass() == QSurface::Window) {
++        auto *ohosWindow = static_cast<QOhosWindow *>(surface);
++        return ohosWindow->eglSurface(eglDisplay(), eglConfig());
++    }
++
++    if (auto *pbuffer = dynamic_cast<QEGLPbuffer *>(surface))
++        return pbuffer->pbuffer();
++
++    return EGL_NO_SURFACE;
++}
++
++QT_END_NAMESPACE
+diff --git a/src/plugins/platforms/ohos/qohoseglcontext.h b/src/plugins/platforms/ohos/qohoseglcontext.h
+new file mode 100755
+index 00000000..731cd256
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohoseglcontext.h
+@@ -0,0 +1,27 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef QOHOSEGLCONTEXT_H
++#define QOHOSEGLCONTEXT_H
++
++#include <qpa/qplatformopenglcontext.h>
++#include <QtGui/private/qeglplatformcontext_p.h>
++
++#include <EGL/egl.h>
++
++QT_BEGIN_NAMESPACE
++
++// OpenGL ES context based on Qt's QEGLPlatformContext helper. The EGL implementation is
++// the OpenHarmony system EGL (libEGL.so, libGLESv2.so / libGLESv3.so in the OHOS sysroot).
++class QOhosEGLContext : public QEGLPlatformContext
++{
++public:
++    QOhosEGLContext(const QSurfaceFormat &format, QPlatformOpenGLContext *share,
++                    EGLDisplay display);
++
++    EGLSurface eglSurfaceForPlatformSurface(QPlatformSurface *surface) override;
++};
++
++QT_END_NAMESPACE
++
++#endif // QOHOSEGLCONTEXT_H
+diff --git a/src/plugins/platforms/ohos/qohoseventdispatcher.cpp b/src/plugins/platforms/ohos/qohoseventdispatcher.cpp
+new file mode 100755
+index 00000000..9571771a
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohoseventdispatcher.cpp
+@@ -0,0 +1,110 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#include "qohoseventdispatcher.h"
++#include "qohoswindow.h"
++#include "qohosintegration.h"
++
++#include <qpa/qwindowsysteminterface.h>
++
++#include <QtCore/QCoreApplication>
++#include <QtCore/QMetaObject>
++#include <QtCore/QThread>
++
++#include <cstring>
++
++QT_BEGIN_NAMESPACE
++
++static QOhosEventDispatcher *s_instance = nullptr;
++
++QOhosEventDispatcher::QOhosEventDispatcher(QObject *parent)
++    : QUnixEventDispatcherQPA(parent)
++{
++    s_instance = this;
++
++    static const char vsyncName[] = "qt6-ohos-vsync";
++    m_vsync = OH_NativeVSync_Create(vsyncName, unsigned(std::strlen(vsyncName)));
++    if (!m_vsync)
++        qCWarning(QOhosIntegration::loggingCategory()) << "OH_NativeVSync_Create failed;"
++                                                         " falling back to timer-based updates";
++}
++
++QOhosEventDispatcher::~QOhosEventDispatcher()
++{
++    if (m_vsync) {
++        OH_NativeVSync_Destroy(m_vsync);
++        m_vsync = nullptr;
++    }
++    if (s_instance == this)
++        s_instance = nullptr;
++}
++
++QOhosEventDispatcher *QOhosEventDispatcher::instance()
++{
++    return s_instance;
++}
++
++bool QOhosEventDispatcher::processEvents(QEventLoop::ProcessEventsFlags flags)
++{
++    return QUnixEventDispatcherQPA::processEvents(flags);
++}
++
++void QOhosEventDispatcher::requestUpdate(QOhosWindow *window)
++{
++    if (!window)
++        return;
++
++    if (!m_vsync) {
++        // No vsync service available: fall back to a queued delivery on the Qt event loop.
++        QMetaObject::invokeMethod(window->window(), [window]() {
++            if (window->hasPendingUpdateRequest())
++                window->deliverUpdateRequest();
++        }, Qt::QueuedConnection);
++        return;
++    }
++
++    if (!m_pendingUpdates.contains(window))
++        m_pendingUpdates.append(window);
++    ensureFrameRequested();
++}
++
++void QOhosEventDispatcher::removeUpdate(QOhosWindow *window)
++{
++    m_pendingUpdates.removeAll(window);
++}
++
++void QOhosEventDispatcher::ensureFrameRequested()
++{
++    if (!m_vsync || m_frameRequested)
++        return;
++    m_frameRequested = true;
++    if (OH_NativeVSync_RequestFrame(m_vsync, &QOhosEventDispatcher::frameCallback, this) != 0) {
++        m_frameRequested = false;
++        qCWarning(QOhosIntegration::loggingCategory()) << "OH_NativeVSync_RequestFrame failed";
++    }
++}
++
++void QOhosEventDispatcher::frameCallback(long long timestamp, void *data)
++{
++    Q_UNUSED(timestamp);
++    auto *dispatcher = static_cast<QOhosEventDispatcher *>(data);
++    // Invoked on the OHOS vsync thread: hop over to the Qt main thread.
++    QMetaObject::invokeMethod(dispatcher, "processFrame", Qt::QueuedConnection);
++}
++
++void QOhosEventDispatcher::processFrame()
++{
++    m_frameRequested = false;
++
++    const QList<QOhosWindow *> pending = m_pendingUpdates;
++    m_pendingUpdates.clear();
++    for (QOhosWindow *window : pending) {
++        if (window)
++            window->deliverPendingUpdate();
++    }
++
++    if (!m_pendingUpdates.isEmpty())
++        ensureFrameRequested();
++}
++
++QT_END_NAMESPACE
+diff --git a/src/plugins/platforms/ohos/qohoseventdispatcher.h b/src/plugins/platforms/ohos/qohoseventdispatcher.h
+new file mode 100755
+index 00000000..e11fe354
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohoseventdispatcher.h
+@@ -0,0 +1,49 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef QOHOSEVENTDISPATCHER_H
++#define QOHOSEVENTDISPATCHER_H
++
++#include <QtGui/private/qunixeventdispatcher_qpa_p.h>
++#include <QtCore/QList>
++
++#include <native_vsync/native_vsync.h>
++
++QT_BEGIN_NAMESPACE
++
++class QOhosWindow;
++
++// Event dispatcher for the OHOS platform: a QEventDispatcherUNIX (poll + eventfd/timerfd
++// based; works on OpenHarmony musl) augmented with an OH_NativeVSync frame callback that
++// drives UpdateRequest delivery for windows (QOhosWindow::requestUpdate()).
++class QOhosEventDispatcher : public QUnixEventDispatcherQPA
++{
++    Q_OBJECT
++
++public:
++    explicit QOhosEventDispatcher(QObject *parent = nullptr);
++    ~QOhosEventDispatcher() override;
++
++    static QOhosEventDispatcher *instance();
++
++    bool processEvents(QEventLoop::ProcessEventsFlags flags) override;
++
++    // Schedules a vsync-synchronised update request for @p window.
++    void requestUpdate(QOhosWindow *window);
++    void removeUpdate(QOhosWindow *window);
++
++private Q_SLOTS:
++    void processFrame();
++
++private:
++    static void frameCallback(long long timestamp, void *data);
++    void ensureFrameRequested();
++
++    OH_NativeVSync *m_vsync = nullptr;
++    bool m_frameRequested = false;
++    QList<QOhosWindow *> m_pendingUpdates;
++};
++
++QT_END_NAMESPACE
++
++#endif // QOHOSEVENTDISPATCHER_H
+diff --git a/src/plugins/platforms/ohos/qohosfontdatabase.cpp b/src/plugins/platforms/ohos/qohosfontdatabase.cpp
+new file mode 100755
+index 00000000..f90dd4b6
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosfontdatabase.cpp
+@@ -0,0 +1,38 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#include "qohosfontdatabase.h"
++
++#include <QtCore/QDir>
++#include <QtCore/QFileInfo>
++
++QT_BEGIN_NAMESPACE
++
++QOhosFontDatabase::QOhosFontDatabase() = default;
++
++QString QOhosFontDatabase::fontDir() const
++{
++    const QString envDir = QString::fromLocal8Bit(qgetenv("QT_QPA_FONTDIR"));
++    if (!envDir.isEmpty())
++        return envDir;
++    return QStringLiteral("/system/fonts");
++}
++
++void QOhosFontDatabase::populateFontDatabase()
++{
++    const QString dirPath = fontDir();
++    // QFreeTypeFontDatabase::populateFontDatabase() scans fontDir() for *.ttf/*.otf/*.pfa/*.pfb.
++    QFreeTypeFontDatabase::populateFontDatabase();
++
++    // OHOS also ships font collections (*.ttc); register them as well.
++    const QDir dir(dirPath);
++    if (!dir.exists())
++        return;
++    const QFileInfoList collections = dir.entryInfoList({ QStringLiteral("*.ttc") }, QDir::Files);
++    for (const QFileInfo &fi : collections) {
++        const QByteArray file = QFile::encodeName(fi.absoluteFilePath());
++        QFreeTypeFontDatabase::addTTFile(QByteArray(), file);
++    }
++}
++
++QT_END_NAMESPACE
+diff --git a/src/plugins/platforms/ohos/qohosfontdatabase.h b/src/plugins/platforms/ohos/qohosfontdatabase.h
+new file mode 100755
+index 00000000..e2fb09ef
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosfontdatabase.h
+@@ -0,0 +1,28 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef QOHOSFONTDATABASE_H
++#define QOHOSFONTDATABASE_H
++
++#include <QtGui/private/qfreetypefontdatabase_p.h>
++
++QT_BEGIN_NAMESPACE
++
++// FreeType backed font database. Qt's bundled FreeType (src/3rdparty/freetype) is used
++// because the OpenHarmony public SDK sysroot does not ship a FreeType development package;
++// only Qt's own HHFontEngineFT consumes the bundled library.
++//
++// OHOS system fonts live in /system/fonts (HarmonyOS Sans et al.). The directory can be
++// overridden with QT_QPA_FONTDIR.
++class QOhosFontDatabase : public QFreeTypeFontDatabase
++{
++public:
++    QOhosFontDatabase();
++
++    void populateFontDatabase() override;
++    QString fontDir() const override;
++};
++
++QT_END_NAMESPACE
++
++#endif // QOHOSFONTDATABASE_H
+diff --git a/src/plugins/platforms/ohos/qohosinputcontext.cpp b/src/plugins/platforms/ohos/qohosinputcontext.cpp
+new file mode 100755
+index 00000000..26b41521
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosinputcontext.cpp
+@@ -0,0 +1,42 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#include "qohosinputcontext.h"
++
++#include <QtGui/QInputMethod>
++
++QT_BEGIN_NAMESPACE
++
++QOhosInputContext::QOhosInputContext() = default;
++
++QOhosInputContext::~QOhosInputContext() = default;
++
++void QOhosInputContext::reset()
++{
++}
++
++void QOhosInputContext::update(Qt::InputMethodQueries queries)
++{
++    Q_UNUSED(queries);
++    // Nothing to forward yet: the soft keyboard bridge is not implemented in this port.
++}
++
++void QOhosInputContext::showInputPanel()
++{
++    // The OpenHarmony soft keyboard is controlled by the ArkUI text/IME subsystem; the
++    // public NDK subset used here does not expose an IME controller. Track visibility for
++    // QInputMethod::isVisible() callers.
++    m_visible = true;
++}
++
++void QOhosInputContext::hideInputPanel()
++{
++    m_visible = false;
++}
++
++void QOhosInputContext::setFocusObject(QObject *object)
++{
++    m_focusObject = object;
++}
++
++QT_END_NAMESPACE
+diff --git a/src/plugins/platforms/ohos/qohosinputcontext.h b/src/plugins/platforms/ohos/qohosinputcontext.h
+new file mode 100755
+index 00000000..89b9fd80
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosinputcontext.h
+@@ -0,0 +1,42 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef QOHOSINPUTCONTEXT_H
++#define QOHOSINPUTCONTEXT_H
++
++#include <qpa/qplatforminputcontext.h>
++
++#include <QtCore/QRectF>
++
++QT_BEGIN_NAMESPACE
++
++// Input context stub for the OHOS QPA plugin. It notifies focus/state changes so that a
++// future soft-keyboard bridge (OHOS input method framework via the ArkTS/IME extension,
++// cf. OpenHarmony SIG Qt's inputmethod plugin and Qt 6.12's QOhosInputContext) can be
++// attached without changing the QPA plugin structure.
++class QOhosInputContext : public QPlatformInputContext
++{
++    Q_OBJECT
++
++public:
++    explicit QOhosInputContext();
++    ~QOhosInputContext() override;
++
++    bool isValid() const override { return true; }
++
++    void reset() override;
++    void update(Qt::InputMethodQueries queries) override;
++    void showInputPanel() override;
++    void hideInputPanel() override;
++    bool isInputPanelVisible() const override { return false; }
++    QRectF keyboardRect() const override { return QRectF(); }
++    void setFocusObject(QObject *object) override;
++
++private:
++    QObject *m_focusObject = nullptr;
++    bool m_visible = false;
++};
++
++QT_END_NAMESPACE
++
++#endif // QOHOSINPUTCONTEXT_H
+diff --git a/src/plugins/platforms/ohos/qohosintegration.cpp b/src/plugins/platforms/ohos/qohosintegration.cpp
+new file mode 100755
+index 00000000..0c460c14
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosintegration.cpp
+@@ -0,0 +1,551 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#include "qohosintegration.h"
++#include "qohosbackingstore.h"
++#include "qohosclipboard.h"
++#include "qohoseglcontext.h"
++#include "qohoseventdispatcher.h"
++#include "qohosfontdatabase.h"
++#include "qohosinputcontext.h"
++#include "qohoskeyconverter.h"
++#include "qohosnativeinterface.h"
++#include "qohosservices.h"
++#include "qohostheme.h"
++#include "qohoswindow.h"
++#include "qohosscreen.h"
++#include "qohosxcomponent.h"
++
++#include <qpa/qplatforminputcontext.h>
++#include <qpa/qplatformoffscreensurface.h>
++#include <qpa/qplatformopenglcontext.h>
++#include <qpa/qplatformservices.h>
++#include <qpa/qplatformtheme.h>
++#include <qpa/qwindowsysteminterface.h>
++
++#include <QtCore/QEventLoop>
++#include <QtCore/QStringList>
++#include <QtGui/QGuiApplication>
++#include <QtGui/QInputDevice>
++#include <QtGui/QOffscreenSurface>
++#include <QtGui/QOpenGLContext>
++#include <QtGui/QPointingDevice>
++#include <QtGui/QScreen>
++#include <QtGui/QWindow>
++#include <QtGui/private/qeglpbuffer_p.h>
++#include <QtGui/private/qguiapplication_p.h>
++
++QT_BEGIN_NAMESPACE
++
++Q_LOGGING_CATEGORY(lcQpaOhos, "qt.qpa.ohos")
++
++QOhosIntegration *QOhosIntegration::s_instance = nullptr;
++
++QOhosIntegration::QOhosIntegration(const QStringList &paramList)
++{
++    s_instance = this;
++
++    parseParameters(paramList);
++
++    m_screen = new QOhosScreen;
++    m_screen->setGeometry(QRect(QPoint(0, 0), m_initialSize));
++    m_screen->setLogicalDpi(m_initialLogicalDpi);
++    m_screen->setDevicePixelRatio(m_initialDevicePixelRatio);
++    m_screen->setRefreshRate(m_initialRefreshRate);
++    QWindowSystemInterface::handleScreenAdded(m_screen, true);
++
++    // Create the XComponent bridge eagerly so that it is ready before qt_ohos_attach_xcomponent().
++    QOhosXComponent::instance();
++}
++
++QOhosIntegration::~QOhosIntegration()
++{
++    if (m_screen) {
++        QWindowSystemInterface::handleScreenRemoved(m_screen);
++        m_screen = nullptr;
++    }
++    if (s_instance == this)
++        s_instance = nullptr;
++}
++
++QOhosIntegration *QOhosIntegration::instance()
++{
++    return s_instance;
++}
++
++const QLoggingCategory &QOhosIntegration::loggingCategory()
++{
++    return lcQpaOhos();
++}
++
++void QOhosIntegration::parseParameters(const QStringList &paramList)
++{
++    // Supported QPA parameters:
++    //   -platform ohos:size=1080x2340,dpi=320,dpr=1.0,refresh=60
++    for (const QString &param : paramList) {
++        const int eq = param.indexOf(u'=');
++        const QString key = eq > 0 ? param.left(eq).trimmed() : param.trimmed();
++        const QString value = eq > 0 ? param.mid(eq + 1).trimmed() : QString();
++
++        if (key == "size" || key == "geometry") {
++            const QStringList wh = value.split(u'x', Qt::SkipEmptyParts);
++            if (wh.size() == 2) {
++                bool okW = false;
++                bool okH = false;
++                const int w = wh.at(0).toInt(&okW);
++                const int h = wh.at(1).toInt(&okH);
++                if (okW && okH && w > 0 && h > 0)
++                    m_initialSize = QSize(w, h);
++            }
++        } else if (key == "dpi") {
++            bool ok = false;
++            const int dpi = value.toInt(&ok);
++            if (ok && dpi > 0)
++                m_initialLogicalDpi = dpi;
++        } else if (key == "dpr") {
++            bool ok = false;
++            const qreal dpr = value.toDouble(&ok);
++            if (ok && dpr > 0)
++                m_initialDevicePixelRatio = dpr;
++        } else if (key == "refresh") {
++            bool ok = false;
++            const qreal refresh = value.toDouble(&ok);
++            if (ok && refresh > 0)
++                m_initialRefreshRate = refresh;
++        }
++    }
++}
++
++bool QOhosIntegration::hasCapability(QPlatformIntegration::Capability cap) const
++{
++    switch (cap) {
++    case ThreadedPixmaps:
++        return true;
++    case MultipleWindows:
++        return true;
++    case OpenGL:
++        return true;
++    case AllGLFunctionsQueryable:
++        return true;
++    case WindowActivation:
++        return true;
++    case RhiBasedRendering:
++        return false;
++    case PaintEvents:
++        return false;
++    default:
++        return QPlatformIntegration::hasCapability(cap);
++    }
++}
++
++QPlatformWindow *QOhosIntegration::createPlatformWindow(QWindow *window) const
++{
++    auto *platformWindow = new QOhosWindow(window);
++    if (!m_primaryWindow)
++        const_cast<QOhosIntegration *>(this)->m_primaryWindow = platformWindow;
++    return platformWindow;
++}
++
++void QOhosIntegration::clearPrimaryWindow(QOhosWindow *window)
++{
++    if (m_primaryWindow == window)
++        m_primaryWindow = nullptr;
++}
++
++QPlatformBackingStore *QOhosIntegration::createPlatformBackingStore(QWindow *window) const
++{
++    return new QOhosBackingStore(window);
++}
++
++#ifndef QT_NO_OPENGL
++QPlatformOpenGLContext *QOhosIntegration::createPlatformOpenGLContext(QOpenGLContext *context) const
++{
++    const EGLDisplay display = ensureEglDisplay();
++    if (display == EGL_NO_DISPLAY)
++        return nullptr;
++
++    QSurfaceFormat format = context->format();
++    if (format.renderableType() == QSurfaceFormat::DefaultRenderableType)
++        format.setRenderableType(QSurfaceFormat::OpenGLES);
++    if (format.majorVersion() <= 0)
++        format.setVersion(2, 0);
++
++    return new QOhosEGLContext(format, context->shareHandle(), display);
++}
++
++QPlatformOffscreenSurface *QOhosIntegration::createPlatformOffscreenSurface(QOffscreenSurface *surface) const
++{
++    const EGLDisplay display = ensureEglDisplay();
++    if (display == EGL_NO_DISPLAY)
++        return nullptr;
++    return new QEGLPbuffer(display, surface->requestedFormat(), surface);
++}
++#endif // QT_NO_OPENGL
++
++QAbstractEventDispatcher *QOhosIntegration::createEventDispatcher() const
++{
++    return new QOhosEventDispatcher;
++}
++
++QPlatformFontDatabase *QOhosIntegration::fontDatabase() const
++{
++    if (!m_fontDatabase)
++        m_fontDatabase.reset(new QOhosFontDatabase);
++    return m_fontDatabase.data();
++}
++
++QPlatformClipboard *QOhosIntegration::clipboard() const
++{
++#ifndef QT_NO_CLIPBOARD
++    if (!m_clipboard)
++        m_clipboard.reset(new QOhosClipboard);
++    return m_clipboard.data();
++#else
++    return nullptr;
++#endif
++}
++
++QPlatformInputContext *QOhosIntegration::inputContext() const
++{
++    if (!m_inputContext)
++        m_inputContext.reset(new QOhosInputContext);
++    return m_inputContext.data();
++}
++
++QPlatformServices *QOhosIntegration::services() const
++{
++    if (!m_services)
++        m_services.reset(new QOhosServices);
++    return m_services.data();
++}
++
++QPlatformNativeInterface *QOhosIntegration::nativeInterface() const
++{
++    if (!m_nativeInterface)
++        m_nativeInterface.reset(new QOhosNativeInterface);
++    return m_nativeInterface.data();
++}
++
++QPlatformTheme *QOhosIntegration::createPlatformTheme(const QString &name) const
++{
++    if (name.isEmpty() || !name.compare(QStringLiteral("ohos"), Qt::CaseInsensitive)) {
++        if (!m_theme)
++            m_theme.reset(new QOhosTheme);
++        return m_theme.data();
++    }
++    return nullptr;
++}
++
++QStringList QOhosIntegration::themeNames() const
++{
++    return { QStringLiteral("ohos") };
++}
++
++QVariant QOhosIntegration::styleHint(StyleHint hint) const
++{
++    switch (hint) {
++    case CursorFlashTime:
++        return 500;
++    case KeyboardAutoRepeatRate:
++        return 30;
++    case ShowIsFullScreen:
++        return true;
++    case SetFocusOnTouchRelease:
++        return true;
++    case ShowShortcutsInContextMenus:
++        return true;
++    default:
++        return QPlatformIntegration::styleHint(hint);
++    }
++}
++
++Qt::KeyboardModifiers QOhosIntegration::queryKeyboardModifiers() const
++{
++    return m_keyModifiers;
++}
++
++#ifndef QT_NO_OPENGL
++QOpenGLContext::OpenGLModuleType QOhosIntegration::openGLModuleType()
++{
++    return QOpenGLContext::LibGLES;
++}
++#endif
++
++void QOhosIntegration::initialize()
++{
++    QPlatformIntegration::initialize();
++
++    if (!m_touchDevice) {
++        m_touchDevice = new QPointingDevice(
++            QStringLiteral("ohos-touchscreen"), 1,
++            QInputDevice::DeviceType::TouchScreen,
++            QPointingDevice::PointerType::Finger,
++            QPointingDevice::Capability::Position
++                | QPointingDevice::Capability::Area
++                | QPointingDevice::Capability::Pressure
++                | QPointingDevice::Capability::NormalizedPosition,
++            10, 0);
++        QWindowSystemInterface::registerInputDevice(m_touchDevice);
++    }
++    if (!m_mouseDevice) {
++        m_mouseDevice = new QPointingDevice(
++            QStringLiteral("ohos-mouse"), 2,
++            QInputDevice::DeviceType::Mouse,
++            QPointingDevice::PointerType::Generic,
++            QPointingDevice::Capability::Position
++                | QPointingDevice::Capability::Hover
++                | QPointingDevice::Capability::Scroll,
++            1, 8);
++        QWindowSystemInterface::registerInputDevice(m_mouseDevice);
++    }
++}
++
++void QOhosIntegration::destroy()
++{
++    m_services.reset();
++    m_inputContext.reset();
++    m_clipboard.reset();
++    m_nativeInterface.reset();
++    m_theme.reset();
++    m_fontDatabase.reset();
++}
++
++void QOhosIntegration::sync()
++{
++    QWindowSystemInterface::flushWindowSystemEvents();
++}
++
++EGLDisplay QOhosIntegration::eglDisplay() const
++{
++    return m_eglDisplay;
++}
++
++EGLDisplay QOhosIntegration::ensureEglDisplay() const
++{
++    if (m_eglInitialized)
++        return m_eglDisplay;
++    m_eglInitialized = true;
++
++    EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
++    if (display == EGL_NO_DISPLAY) {
++        qCWarning(lcQpaOhos) << "eglGetDisplay(EGL_DEFAULT_DISPLAY) failed";
++        return EGL_NO_DISPLAY;
++    }
++    EGLint major = 0;
++    EGLint minor = 0;
++    if (!eglInitialize(display, &major, &minor)) {
++        qCWarning(lcQpaOhos) << "eglInitialize failed:" << Qt::hex << eglGetError();
++        return EGL_NO_DISPLAY;
++    }
++    eglBindAPI(EGL_OPENGL_ES_API);
++    qCDebug(lcQpaOhos) << "EGL initialized, version" << major << '.' << minor;
++    m_eglDisplay = display;
++    return m_eglDisplay;
++}
++
++void QOhosIntegration::setScreenSize(const QSize &size)
++{
++    updatePrimaryScreenSize(size);
++}
++
++void QOhosIntegration::updatePrimaryScreenSize(const QSize &size)
++{
++    if (!m_screen || size.isEmpty())
++        return;
++    const QRect newGeometry(QPoint(0, 0), size);
++    if (m_screen->geometry() == newGeometry)
++        return;
++    m_screen->setGeometry(newGeometry);
++    if (QScreen *screen = m_screen->screen()) {
++        QWindowSystemInterface::handleScreenGeometryChange(screen, newGeometry, newGeometry);
++    }
++}
++
++void QOhosIntegration::handleSurfaceCreated(OHNativeWindow *nativeWindow, const QSize &size)
++{
++    qCDebug(lcQpaOhos) << "XComponent surface created:" << nativeWindow << size;
++    m_nativeWindow = nativeWindow;
++    if (!size.isEmpty()) {
++        m_surfaceSize = size;
++        updatePrimaryScreenSize(size);
++        if (m_primaryWindow)
++            m_primaryWindow->updateSurfaceSize(size);
++    }
++    if (m_primaryWindow)
++        m_primaryWindow->attachNativeWindow(m_nativeWindow, size);
++}
++
++void QOhosIntegration::handleSurfaceChanged(const QSize &size)
++{
++    if (size.isEmpty())
++        return;
++    qCDebug(lcQpaOhos) << "XComponent surface changed:" << size;
++    m_surfaceSize = size;
++    updatePrimaryScreenSize(size);
++    if (m_primaryWindow)
++        m_primaryWindow->updateSurfaceSize(size);
++}
++
++void QOhosIntegration::handleSurfaceDestroyed()
++{
++    qCDebug(lcQpaOhos) << "XComponent surface destroyed";
++    m_nativeWindow = nullptr;
++    if (m_primaryWindow)
++        m_primaryWindow->detachNativeWindow();
++}
++
++void QOhosIntegration::handleTouchEvent(const OH_NativeXComponent_TouchEvent &event)
++{
++    if (!m_primaryWindow)
++        return;
++    QWindow *window = m_primaryWindow->window();
++    if (!window || !m_touchDevice)
++        return;
++
++    if (event.type == OH_NATIVEXCOMPONENT_CANCEL) {
++        QWindowSystemInterface::handleTouchCancelEvent(window, m_touchDevice, m_keyModifiers);
++        return;
++    }
++
++    const QSize surface = m_primaryWindow->surfaceSize();
++    QList<QWindowSystemInterface::TouchPoint> points;
++    points.reserve(int(event.numPoints));
++    for (uint32_t i = 0; i < event.numPoints; ++i) {
++        const OH_NativeXComponent_TouchPoint &tp = event.touchPoints[i];
++        QWindowSystemInterface::TouchPoint point;
++        point.id = tp.id;
++        point.uniqueId = tp.id;
++        point.pressure = tp.force > 0.0f ? qreal(tp.force) : 0.5;
++        const qreal radius = tp.size > 0.0 ? qreal(tp.size) * 0.5 : 4.0;
++        point.area = QRectF(tp.x - radius, tp.y - radius, radius * 2.0, radius * 2.0);
++        switch (tp.type) {
++        case OH_NATIVEXCOMPONENT_DOWN:
++            point.state = QEventPoint::State::Pressed;
++            break;
++        case OH_NATIVEXCOMPONENT_UP:
++            point.state = QEventPoint::State::Released;
++            break;
++        case OH_NATIVEXCOMPONENT_MOVE:
++            point.state = QEventPoint::State::Updated;
++            break;
++        default:
++            point.state = QEventPoint::State::Stationary;
++            break;
++        }
++        if (!surface.isEmpty()) {
++            point.normalPosition = QPointF(qreal(tp.x) / qreal(surface.width()),
++                                           qreal(tp.y) / qreal(surface.height()));
++        }
++        points.append(point);
++    }
++
++    if (!points.isEmpty())
++        QWindowSystemInterface::handleTouchEvent(window, m_touchDevice, points, m_keyModifiers);
++}
++
++static Qt::MouseButton ohosButtonToQt(int button)
++{
++    switch (button) {
++    case OH_NATIVEXCOMPONENT_LEFT_BUTTON:
++        return Qt::LeftButton;
++    case OH_NATIVEXCOMPONENT_RIGHT_BUTTON:
++        return Qt::RightButton;
++    case OH_NATIVEXCOMPONENT_MIDDLE_BUTTON:
++        return Qt::MiddleButton;
++    case OH_NATIVEXCOMPONENT_BACK_BUTTON:
++        return Qt::BackButton;
++    case OH_NATIVEXCOMPONENT_FORWARD_BUTTON:
++        return Qt::ForwardButton;
++    default:
++        return Qt::NoButton;
++    }
++}
++
++void QOhosIntegration::handleMouseEvent(const OH_NativeXComponent_MouseEvent &event)
++{
++    if (!m_primaryWindow)
++        return;
++    QWindow *window = m_primaryWindow->window();
++    if (!window)
++        return;
++
++    m_lastMousePos = QPointF(event.x, event.y);
++    m_lastGlobalMousePos = QPointF(event.screenX, event.screenY);
++
++    QEvent::Type type = QEvent::None;
++    Qt::MouseButton button = Qt::NoButton;
++    switch (event.action) {
++    case OH_NATIVEXCOMPONENT_MOUSE_PRESS:
++        type = QEvent::MouseButtonPress;
++        button = ohosButtonToQt(event.button);
++        if (button != Qt::NoButton)
++            m_mouseButtons |= button;
++        break;
++    case OH_NATIVEXCOMPONENT_MOUSE_RELEASE:
++        type = QEvent::MouseButtonRelease;
++        button = ohosButtonToQt(event.button);
++        if (button != Qt::NoButton)
++            m_mouseButtons &= ~button;
++        break;
++    case OH_NATIVEXCOMPONENT_MOUSE_MOVE:
++        type = QEvent::MouseMove;
++        break;
++    default:
++        return;
++    }
++
++    QWindowSystemInterface::handleMouseEvent(window, m_lastMousePos, m_lastGlobalMousePos,
++                                             m_mouseButtons, button, type, m_keyModifiers);
++}
++
++void QOhosIntegration::handleHoverEvent(bool hover)
++{
++    if (!m_primaryWindow)
++        return;
++    QWindow *window = m_primaryWindow->window();
++    if (!window)
++        return;
++    if (hover)
++        QWindowSystemInterface::handleEnterEvent(window, m_lastMousePos, m_lastGlobalMousePos);
++    else
++        QWindowSystemInterface::handleLeaveEvent(window);
++}
++
++void QOhosIntegration::handleKeyEvent(int ohosKey, bool pressed)
++{
++    if (!m_primaryWindow)
++        return;
++    QWindow *window = m_primaryWindow->window();
++    if (!window)
++        return;
++
++    if (QOhosKeyConverter::isModifierKey(ohosKey)) {
++        const Qt::KeyboardModifiers mod = QOhosKeyConverter::modifiersForKey(ohosKey);
++        if (pressed)
++            m_keyModifiers |= mod;
++        else
++            m_keyModifiers &= ~mod;
++    }
++
++    const Qt::Key key = QOhosKeyConverter::toQtKey(ohosKey);
++    if (key == Qt::Key_unknown)
++        return;
++
++    const QEvent::Type type = pressed ? QEvent::KeyPress : QEvent::KeyRelease;
++    const QString text = pressed ? QOhosKeyConverter::toQtText(ohosKey, m_keyModifiers)
++                                 : QString();
++    QWindowSystemInterface::handleKeyEvent(window, type, key, m_keyModifiers, text, false, 1);
++}
++
++void QOhosIntegration::handleFocusEvent(bool focused)
++{
++    if (m_focused == focused)
++        return;
++    m_focused = focused;
++    if (!m_primaryWindow)
++        return;
++    QWindowSystemInterface::handleFocusWindowChanged(
++        focused ? m_primaryWindow->window() : nullptr, Qt::ActiveWindowFocusReason);
++}
++
++QT_END_NAMESPACE
+diff --git a/src/plugins/platforms/ohos/qohosintegration.h b/src/plugins/platforms/ohos/qohosintegration.h
+new file mode 100755
+index 00000000..146b3fb2
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosintegration.h
+@@ -0,0 +1,131 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef QOHOSINTEGRATION_H
++#define QOHOSINTEGRATION_H
++
++#include <qpa/qplatformintegration.h>
++#include <QtCore/QLoggingCategory>
++#include <QtCore/QPointF>
++#include <QtCore/QScopedPointer>
++#include <QtGui/QOpenGLContext>
++#include <QtGui/QSurfaceFormat>
++
++#include <EGL/egl.h>
++#include <ace/xcomponent/native_interface_xcomponent.h>
++#include <native_window/external_window.h>
++
++QT_BEGIN_NAMESPACE
++
++class QOhosBackingStore;
++class QOhosClipboard;
++class QOhosEventDispatcher;
++class QOhosFontDatabase;
++class QOhosInputContext;
++class QOhosNativeInterface;
++class QOhosServices;
++class QOhosTheme;
++class QOhosWindow;
++class QOhosScreen;
++class QPointingDevice;
++
++Q_DECLARE_LOGGING_CATEGORY(lcQpaOhos)
++
++// OpenHarmony (OHOS) QPlatformIntegration.
++//
++// The platform consists of a single OHNativeWindow-backed surface delivered by an ArkUI
++// XComponent. See qohosnativeinterface.h for the host-side attach entry point.
++class QOhosIntegration : public QPlatformIntegration
++{
++public:
++    explicit QOhosIntegration(const QStringList &paramList);
++    ~QOhosIntegration() override;
++
++    static QOhosIntegration *instance();
++    static const QLoggingCategory &loggingCategory();
++
++    // QPlatformIntegration
++    bool hasCapability(Capability cap) const override;
++    QPlatformWindow *createPlatformWindow(QWindow *window) const override;
++    QPlatformBackingStore *createPlatformBackingStore(QWindow *window) const override;
++#ifndef QT_NO_OPENGL
++    QPlatformOpenGLContext *createPlatformOpenGLContext(QOpenGLContext *context) const override;
++    QPlatformOffscreenSurface *createPlatformOffscreenSurface(QOffscreenSurface *surface) const override;
++#endif
++    QAbstractEventDispatcher *createEventDispatcher() const override;
++    QPlatformFontDatabase *fontDatabase() const override;
++    QPlatformClipboard *clipboard() const override;
++    QPlatformInputContext *inputContext() const override;
++    QPlatformServices *services() const override;
++    QPlatformNativeInterface *nativeInterface() const override;
++    QPlatformTheme *createPlatformTheme(const QString &name) const override;
++    QStringList themeNames() const override;
++    QVariant styleHint(StyleHint hint) const override;
++    Qt::KeyboardModifiers queryKeyboardModifiers() const override;
++#ifndef QT_NO_OPENGL
++    QOpenGLContext::OpenGLModuleType openGLModuleType() override;
++#endif
++    void initialize() override;
++    void destroy() override;
++    void sync() override;
++
++    // XComponent / surface lifecycle (called on the Qt main thread by QOhosXComponent).
++    void handleSurfaceCreated(OHNativeWindow *nativeWindow, const QSize &size);
++    void handleSurfaceChanged(const QSize &size);
++    void handleSurfaceDestroyed();
++
++    // Input (called on the Qt main thread by QOhosXComponent).
++    void handleTouchEvent(const OH_NativeXComponent_TouchEvent &event);
++    void handleMouseEvent(const OH_NativeXComponent_MouseEvent &event);
++    void handleHoverEvent(bool hover);
++    void handleKeyEvent(int ohosKey, bool pressed);
++    void handleFocusEvent(bool focused);
++
++    // State shared with QOhosWindow / QOhosNativeInterface.
++    OHNativeWindow *nativeWindow() const { return m_nativeWindow; }
++    QSize surfaceSize() const { return m_surfaceSize; }
++    QOhosWindow *primaryWindow() const { return m_primaryWindow; }
++    void clearPrimaryWindow(QOhosWindow *window);
++    void setScreenSize(const QSize &size);
++
++    EGLDisplay eglDisplay() const;
++    EGLDisplay ensureEglDisplay() const;
++
++private:
++    void parseParameters(const QStringList &paramList);
++    void updatePrimaryScreenSize(const QSize &size);
++
++    static QOhosIntegration *s_instance;
++
++    mutable EGLDisplay m_eglDisplay = EGL_NO_DISPLAY;
++    mutable bool m_eglInitialized = false;
++
++    QOhosScreen *m_screen = nullptr;
++    QOhosWindow *m_primaryWindow = nullptr;
++    OHNativeWindow *m_nativeWindow = nullptr;
++    QSize m_surfaceSize;
++
++    QSize m_initialSize = QSize(1080, 2340);
++    int m_initialLogicalDpi = 96;
++    qreal m_initialDevicePixelRatio = 1.0;
++    qreal m_initialRefreshRate = 60.0;
++
++    mutable QScopedPointer<QOhosFontDatabase> m_fontDatabase;
++    mutable QScopedPointer<QOhosClipboard> m_clipboard;
++    mutable QScopedPointer<QOhosInputContext> m_inputContext;
++    mutable QScopedPointer<QOhosServices> m_services;
++    mutable QScopedPointer<QOhosNativeInterface> m_nativeInterface;
++    mutable QScopedPointer<QOhosTheme> m_theme;
++
++    QPointingDevice *m_touchDevice = nullptr;
++    QPointingDevice *m_mouseDevice = nullptr;
++    Qt::KeyboardModifiers m_keyModifiers = Qt::NoModifier;
++    Qt::MouseButtons m_mouseButtons = Qt::NoButton;
++    QPointF m_lastMousePos;
++    QPointF m_lastGlobalMousePos;
++    bool m_focused = false;
++};
++
++QT_END_NAMESPACE
++
++#endif // QOHOSINTEGRATION_H
+diff --git a/src/plugins/platforms/ohos/qohoskeyconverter.cpp b/src/plugins/platforms/ohos/qohoskeyconverter.cpp
+new file mode 100755
+index 00000000..2bdb95c9
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohoskeyconverter.cpp
+@@ -0,0 +1,234 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#include "qohoskeyconverter.h"
++
++#include <ace/xcomponent/native_xcomponent_key_event.h>
++
++QT_BEGIN_NAMESPACE
++
++namespace QOhosKeyConverter {
++
++bool isModifierKey(int ohosKey)
++{
++    switch (ohosKey) {
++    case KEY_SHIFT_LEFT:
++    case KEY_SHIFT_RIGHT:
++    case KEY_CTRL_LEFT:
++    case KEY_CTRL_RIGHT:
++    case KEY_ALT_LEFT:
++    case KEY_ALT_RIGHT:
++    case KEY_META_LEFT:
++    case KEY_META_RIGHT:
++        return true;
++    default:
++        return false;
++    }
++}
++
++Qt::KeyboardModifiers modifiersForKey(int ohosKey)
++{
++    switch (ohosKey) {
++    case KEY_SHIFT_LEFT:
++    case KEY_SHIFT_RIGHT:
++        return Qt::ShiftModifier;
++    case KEY_CTRL_LEFT:
++    case KEY_CTRL_RIGHT:
++        return Qt::ControlModifier;
++    case KEY_ALT_LEFT:
++    case KEY_ALT_RIGHT:
++        return Qt::AltModifier;
++    case KEY_META_LEFT:
++    case KEY_META_RIGHT:
++        return Qt::MetaModifier;
++    default:
++        return Qt::NoModifier;
++    }
++}
++
++Qt::Key toQtKey(int ohosKey)
++{
++    switch (ohosKey) {
++    case KEY_0: return Qt::Key_0;
++    case KEY_1: return Qt::Key_1;
++    case KEY_2: return Qt::Key_2;
++    case KEY_3: return Qt::Key_3;
++    case KEY_4: return Qt::Key_4;
++    case KEY_5: return Qt::Key_5;
++    case KEY_6: return Qt::Key_6;
++    case KEY_7: return Qt::Key_7;
++    case KEY_8: return Qt::Key_8;
++    case KEY_9: return Qt::Key_9;
++    case KEY_STAR: return Qt::Key_Asterisk;
++    case KEY_POUND: return Qt::Key_NumberSign;
++    case KEY_DPAD_UP: return Qt::Key_Up;
++    case KEY_DPAD_DOWN: return Qt::Key_Down;
++    case KEY_DPAD_LEFT: return Qt::Key_Left;
++    case KEY_DPAD_RIGHT: return Qt::Key_Right;
++    case KEY_DPAD_CENTER: return Qt::Key_Return;
++    case KEY_A: return Qt::Key_A;
++    case KEY_B: return Qt::Key_B;
++    case KEY_C: return Qt::Key_C;
++    case KEY_D: return Qt::Key_D;
++    case KEY_E: return Qt::Key_E;
++    case KEY_F: return Qt::Key_F;
++    case KEY_G: return Qt::Key_G;
++    case KEY_H: return Qt::Key_H;
++    case KEY_I: return Qt::Key_I;
++    case KEY_J: return Qt::Key_J;
++    case KEY_K: return Qt::Key_K;
++    case KEY_L: return Qt::Key_L;
++    case KEY_M: return Qt::Key_M;
++    case KEY_N: return Qt::Key_N;
++    case KEY_O: return Qt::Key_O;
++    case KEY_P: return Qt::Key_P;
++    case KEY_Q: return Qt::Key_Q;
++    case KEY_R: return Qt::Key_R;
++    case KEY_S: return Qt::Key_S;
++    case KEY_T: return Qt::Key_T;
++    case KEY_U: return Qt::Key_U;
++    case KEY_V: return Qt::Key_V;
++    case KEY_W: return Qt::Key_W;
++    case KEY_X: return Qt::Key_X;
++    case KEY_Y: return Qt::Key_Y;
++    case KEY_Z: return Qt::Key_Z;
++    case KEY_COMMA: return Qt::Key_Comma;
++    case KEY_PERIOD: return Qt::Key_Period;
++    case KEY_ALT_LEFT:
++    case KEY_ALT_RIGHT: return Qt::Key_Alt;
++    case KEY_SHIFT_LEFT:
++    case KEY_SHIFT_RIGHT: return Qt::Key_Shift;
++    case KEY_TAB: return Qt::Key_Tab;
++    case KEY_SPACE: return Qt::Key_Space;
++    case KEY_SYM: return Qt::Key_Meta;
++    case KEY_ENTER: return Qt::Key_Return;
++    case KEY_DEL: return Qt::Key_Delete;
++    case KEY_GRAVE: return Qt::Key_QuoteLeft;
++    case KEY_MINUS: return Qt::Key_Minus;
++    case KEY_EQUALS: return Qt::Key_Equal;
++    case KEY_LEFT_BRACKET: return Qt::Key_BracketLeft;
++    case KEY_RIGHT_BRACKET: return Qt::Key_BracketRight;
++    case KEY_BACKSLASH: return Qt::Key_Backslash;
++    case KEY_SEMICOLON: return Qt::Key_Semicolon;
++    case KEY_APOSTROPHE: return Qt::Key_Apostrophe;
++    case KEY_SLASH: return Qt::Key_Slash;
++    case KEY_AT: return Qt::Key_At;
++    case KEY_PLUS: return Qt::Key_Plus;
++    case KEY_MENU: return Qt::Key_Menu;
++    case KEY_PAGE_UP: return Qt::Key_PageUp;
++    case KEY_PAGE_DOWN: return Qt::Key_PageDown;
++    case KEY_ESCAPE: return Qt::Key_Escape;
++    case KEY_FORWARD_DEL: return Qt::Key_Delete;
++    case KEY_CTRL_LEFT:
++    case KEY_CTRL_RIGHT: return Qt::Key_Control;
++    case KEY_CAPS_LOCK: return Qt::Key_CapsLock;
++    case KEY_SCROLL_LOCK: return Qt::Key_ScrollLock;
++    case KEY_META_LEFT:
++    case KEY_META_RIGHT: return Qt::Key_Meta;
++    case KEY_SYSRQ: return Qt::Key_SysReq;
++    case KEY_MOVE_HOME: return Qt::Key_Home;
++    case KEY_MOVE_END: return Qt::Key_End;
++    case KEY_INSERT: return Qt::Key_Insert;
++    case KEY_F1: return Qt::Key_F1;
++    case KEY_F2: return Qt::Key_F2;
++    case KEY_F3: return Qt::Key_F3;
++    case KEY_F4: return Qt::Key_F4;
++    case KEY_F5: return Qt::Key_F5;
++    case KEY_F6: return Qt::Key_F6;
++    case KEY_F7: return Qt::Key_F7;
++    case KEY_F8: return Qt::Key_F8;
++    case KEY_F9: return Qt::Key_F9;
++    case KEY_F10: return Qt::Key_F10;
++    case KEY_F11: return Qt::Key_F11;
++    case KEY_F12: return Qt::Key_F12;
++    case KEY_NUM_LOCK: return Qt::Key_NumLock;
++    case KEY_NUMPAD_0: return Qt::Key_0;
++    case KEY_NUMPAD_1: return Qt::Key_1;
++    case KEY_NUMPAD_2: return Qt::Key_2;
++    case KEY_NUMPAD_3: return Qt::Key_3;
++    case KEY_NUMPAD_4: return Qt::Key_4;
++    case KEY_NUMPAD_5: return Qt::Key_5;
++    case KEY_NUMPAD_6: return Qt::Key_6;
++    case KEY_NUMPAD_7: return Qt::Key_7;
++    case KEY_NUMPAD_8: return Qt::Key_8;
++    case KEY_NUMPAD_9: return Qt::Key_9;
++    case KEY_NUMPAD_DIVIDE: return Qt::Key_Slash;
++    case KEY_NUMPAD_MULTIPLY: return Qt::Key_Asterisk;
++    case KEY_NUMPAD_SUBTRACT: return Qt::Key_Minus;
++    case KEY_NUMPAD_ADD: return Qt::Key_Plus;
++    case KEY_NUMPAD_DOT: return Qt::Key_Period;
++    case KEY_NUMPAD_ENTER: return Qt::Key_Enter;
++    case KEY_BACK: return Qt::Key_Back;
++    case KEY_HOME: return Qt::Key_Home;
++    case KEY_VOLUME_UP: return Qt::Key_VolumeUp;
++    case KEY_VOLUME_DOWN: return Qt::Key_VolumeDown;
++    case KEY_VOLUME_MUTE: return Qt::Key_VolumeMute;
++    case KEY_POWER: return Qt::Key_PowerOff;
++    case KEY_CAMERA: return Qt::Key_Camera;
++    case KEY_MEDIA_PLAY_PAUSE: return Qt::Key_MediaTogglePlayPause;
++    case KEY_MEDIA_STOP: return Qt::Key_MediaStop;
++    case KEY_MEDIA_NEXT: return Qt::Key_MediaNext;
++    case KEY_MEDIA_PREVIOUS: return Qt::Key_MediaPrevious;
++    case KEY_F13: return Qt::Key_F13;
++    case KEY_F14: return Qt::Key_F14;
++    case KEY_F15: return Qt::Key_F15;
++    case KEY_F16: return Qt::Key_F16;
++    case KEY_F17: return Qt::Key_F17;
++    case KEY_F18: return Qt::Key_F18;
++    case KEY_F19: return Qt::Key_F19;
++    case KEY_F20: return Qt::Key_F20;
++    case KEY_F21: return Qt::Key_F21;
++    case KEY_F22: return Qt::Key_F22;
++    case KEY_F23: return Qt::Key_F23;
++    case KEY_F24: return Qt::Key_F24;
++    default: return Qt::Key_unknown;
++    }
++}
++
++QString toQtText(int ohosKey, Qt::KeyboardModifiers modifiers)
++{
++    // Only printable keys produce text; control keys and modifiers yield an empty string.
++    if (ohosKey >= KEY_A && ohosKey <= KEY_Z) {
++        const bool shift = modifiers.testFlag(Qt::ShiftModifier);
++        return QString(QChar((shift ? 'A' : 'a') + (ohosKey - KEY_A)));
++    }
++    if (ohosKey >= KEY_0 && ohosKey <= KEY_9) {
++        static const char shifted[] = ")!@#$%^&*(";
++        const int index = ohosKey - KEY_0;
++        const bool shift = modifiers.testFlag(Qt::ShiftModifier);
++        return QString(QChar(shift ? shifted[index] : ('0' + index)));
++    }
++    if (ohosKey >= KEY_NUMPAD_0 && ohosKey <= KEY_NUMPAD_9)
++        return QString(QChar('0' + (ohosKey - KEY_NUMPAD_0)));
++    const bool shift = modifiers.testFlag(Qt::ShiftModifier);
++    switch (ohosKey) {
++    case KEY_SPACE: return QStringLiteral(" ");
++    case KEY_COMMA: return shift ? QStringLiteral("<") : QStringLiteral(",");
++    case KEY_PERIOD: return shift ? QStringLiteral(">") : QStringLiteral(".");
++    case KEY_MINUS: return shift ? QStringLiteral("_") : QStringLiteral("-");
++    case KEY_EQUALS: return shift ? QStringLiteral("+") : QStringLiteral("=");
++    case KEY_LEFT_BRACKET: return shift ? QStringLiteral("{") : QStringLiteral("[");
++    case KEY_RIGHT_BRACKET: return shift ? QStringLiteral("}") : QStringLiteral("]");
++    case KEY_BACKSLASH: return shift ? QStringLiteral("|") : QStringLiteral("\\");
++    case KEY_SEMICOLON: return shift ? QStringLiteral(":") : QStringLiteral(";");
++    case KEY_APOSTROPHE: return shift ? QStringLiteral("\"") : QStringLiteral("'");
++    case KEY_GRAVE: return shift ? QStringLiteral("~") : QStringLiteral("`");
++    case KEY_SLASH: return shift ? QStringLiteral("?") : QStringLiteral("/");
++    case KEY_AT: return QStringLiteral("@");
++    case KEY_PLUS: return QStringLiteral("+");
++    case KEY_STAR: return QStringLiteral("*");
++    case KEY_POUND: return QStringLiteral("#");
++    case KEY_NUMPAD_DIVIDE: return QStringLiteral("/");
++    case KEY_NUMPAD_MULTIPLY: return QStringLiteral("*");
++    case KEY_NUMPAD_SUBTRACT: return QStringLiteral("-");
++    case KEY_NUMPAD_ADD: return QStringLiteral("+");
++    case KEY_NUMPAD_DOT: return QStringLiteral(".");
++    case KEY_NUMPAD_COMMA: return QStringLiteral(",");
++    case KEY_NUMPAD_EQUALS: return QStringLiteral("=");
++    default: return QString();
++    }
++}
++
++} // namespace QOhosKeyConverter
++
++QT_END_NAMESPACE
+diff --git a/src/plugins/platforms/ohos/qohoskeyconverter.h b/src/plugins/platforms/ohos/qohoskeyconverter.h
+new file mode 100755
+index 00000000..1ff40de7
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohoskeyconverter.h
+@@ -0,0 +1,25 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef QOHOSKEYCONVERTER_H
++#define QOHOSKEYCONVERTER_H
++
++#include <QtCore/qnamespace.h>
++#include <QtCore/qstring.h>
++
++QT_BEGIN_NAMESPACE
++
++// Translates OH_NativeXComponent_KeyCode values (ace/xcomponent/native_xcomponent_key_event.h)
++// into Qt key codes, keyboard modifiers and text.
++namespace QOhosKeyConverter {
++
++bool isModifierKey(int ohosKey);
++Qt::KeyboardModifiers modifiersForKey(int ohosKey);
++Qt::Key toQtKey(int ohosKey);
++QString toQtText(int ohosKey, Qt::KeyboardModifiers modifiers);
++
++} // namespace QOhosKeyConverter
++
++QT_END_NAMESPACE
++
++#endif // QOHOSKEYCONVERTER_H
+diff --git a/src/plugins/platforms/ohos/qohosnativeinterface.cpp b/src/plugins/platforms/ohos/qohosnativeinterface.cpp
+new file mode 100755
+index 00000000..55441b21
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosnativeinterface.cpp
+@@ -0,0 +1,95 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#include "qohosnativeinterface.h"
++#include "qohosintegration.h"
++#include "qohoswindow.h"
++#include "qohosxcomponent.h"
++
++#include <QtGui/QScreen>
++#include <QtGui/QWindow>
++
++QT_BEGIN_NAMESPACE
++
++QOhosNativeInterface::QOhosNativeInterface() = default;
++
++QOhosNativeInterface::~QOhosNativeInterface() = default;
++
++void *QOhosNativeInterface::nativeResourceForIntegration(const QByteArray &resource)
++{
++    if (resource == "nativewindow" || resource == "ohosnativewindow")
++        return QOhosXComponent::instance()->nativeWindow();
++    if (resource == "xcomponent" || resource == "ohosxcomponent")
++        return QOhosXComponent::instance()->component();
++    if (resource == "egldisplay") {
++        if (QOhosIntegration *integration = QOhosIntegration::instance())
++            return reinterpret_cast<void *>(integration->eglDisplay());
++        return nullptr;
++    }
++    return nullptr;
++}
++
++void *QOhosNativeInterface::nativeResourceForWindow(const QByteArray &resource, QWindow *window)
++{
++    if (!window)
++        return nullptr;
++    if (resource == "nativewindow" || resource == "ohosnativewindow") {
++        if (auto *platformWindow = static_cast<QOhosWindow *>(window->handle()))
++            return platformWindow->nativeWindow();
++    }
++    if (resource == "xcomponent" || resource == "ohosxcomponent")
++        return QOhosXComponent::instance()->component();
++    return nullptr;
++}
++
++void *QOhosNativeInterface::nativeResourceForContext(const QByteArray &resource,
++                                                     QOpenGLContext *context)
++{
++    Q_UNUSED(context);
++    if (resource == "egldisplay") {
++        if (QOhosIntegration *integration = QOhosIntegration::instance())
++            return reinterpret_cast<void *>(integration->eglDisplay());
++    }
++    return nullptr;
++}
++
++void *QOhosNativeInterface::nativeResourceForScreen(const QByteArray &resource, QScreen *screen)
++{
++    Q_UNUSED(screen);
++    if (resource == "xcomponent" || resource == "ohosxcomponent")
++        return QOhosXComponent::instance()->component();
++    return nullptr;
++}
++
++QFunctionPointer QOhosNativeInterface::platformFunction(const QByteArray &functionName) const
++{
++    if (functionName == "qt_ohos_attach_xcomponent")
++        return reinterpret_cast<QFunctionPointer>(&qt_ohos_attach_xcomponent);
++    if (functionName == "qt_ohos_detach_xcomponent")
++        return reinterpret_cast<QFunctionPointer>(&qt_ohos_detach_xcomponent);
++    if (functionName == "qt_ohos_native_window")
++        return reinterpret_cast<QFunctionPointer>(&qt_ohos_native_window);
++    return nullptr;
++}
++
++QT_END_NAMESPACE
++
++extern "C" {
++
++Q_DECL_EXPORT int qt_ohos_attach_xcomponent(OH_NativeXComponent *component)
++{
++    return QOhosXComponent::instance()->attach(component) ? 0 : -1;
++}
++
++Q_DECL_EXPORT int qt_ohos_detach_xcomponent(OH_NativeXComponent *component)
++{
++    QOhosXComponent::instance()->detach(component);
++    return 0;
++}
++
++Q_DECL_EXPORT OHNativeWindow *qt_ohos_native_window()
++{
++    return QOhosXComponent::instance()->nativeWindow();
++}
++
++} // extern "C"
+diff --git a/src/plugins/platforms/ohos/qohosnativeinterface.h b/src/plugins/platforms/ohos/qohosnativeinterface.h
+new file mode 100755
+index 00000000..9192e26c
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosnativeinterface.h
+@@ -0,0 +1,46 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef QOHOSNATIVEINTERFACE_H
++#define QOHOSNATIVEINTERFACE_H
++
++#include <qpa/qplatformnativeinterface.h>
++#include <QtCore/qglobal.h>
++
++#include <native_window/external_window.h>
++#include <ace/xcomponent/native_interface_xcomponent.h>
++
++QT_BEGIN_NAMESPACE
++
++// QPlatformNativeInterface for the OHOS QPA plugin. Besides Qt's nativeResourceFor*()
++// lookups it is reachable via QGuiApplication::platformNativeInterface().
++class QOhosNativeInterface : public QPlatformNativeInterface
++{
++public:
++    QOhosNativeInterface();
++    ~QOhosNativeInterface() override;
++
++    void *nativeResourceForIntegration(const QByteArray &resource) override;
++    void *nativeResourceForWindow(const QByteArray &resource, QWindow *window) override;
++    void *nativeResourceForContext(const QByteArray &resource, QOpenGLContext *context) override;
++    void *nativeResourceForScreen(const QByteArray &resource, QScreen *screen) override;
++    QFunctionPointer platformFunction(const QByteArray &functionName) const override;
++};
++
++QT_END_NAMESPACE
++
++// Public C entry points exported by the QPA plugin (libqohos.so).
++//
++// Host glue (the native side of an ArkTS XComponent, e.g. a NAPI module compiled into the
++// HAP) calls qt_ohos_attach_xcomponent() with the OH_NativeXComponent obtained from
++// OH_NativeXComponent_GetNativeXComponent(exportInstance) once the XComponent is created.
++// The plugin then installs its surface/input callbacks and drives Qt from them.
++extern "C" {
++
++Q_DECL_EXPORT int qt_ohos_attach_xcomponent(OH_NativeXComponent *component);
++Q_DECL_EXPORT int qt_ohos_detach_xcomponent(OH_NativeXComponent *component);
++Q_DECL_EXPORT OHNativeWindow *qt_ohos_native_window();
++
++} // extern "C"
++
++#endif // QOHOSNATIVEINTERFACE_H
+diff --git a/src/plugins/platforms/ohos/qohosscreen.cpp b/src/plugins/platforms/ohos/qohosscreen.cpp
+new file mode 100755
+index 00000000..a59254cc
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosscreen.cpp
+@@ -0,0 +1,92 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#include "qohosscreen.h"
++
++#include <qpa/qplatformcursor.h>
++
++QT_BEGIN_NAMESPACE
++
++// Minimal cursor implementation. OHOS pointer rendering is handled by the system
++// (the XComponent composites its own cursor); Qt's changeCursor() requests are accepted
++// but have no native setter in the public NDK.
++class QOhosCursor : public QPlatformCursor
++{
++public:
++    QOhosCursor()
++    {
++        QPlatformCursor::setCapabilities(Capabilities());
++    }
++
++#ifndef QT_NO_CURSOR
++    void changeCursor(QCursor *windowCursor, QWindow *window) override
++    {
++        Q_UNUSED(windowCursor);
++        Q_UNUSED(window);
++    }
++#endif
++
++    QPoint pos() const override { return m_pos; }
++    void setPos(const QPoint &pos) override { m_pos = pos; }
++
++private:
++    QPoint m_pos;
++};
++
++QOhosScreen::QOhosScreen()
++    : m_geometry(0, 0, 1080, 2340)
++    , m_name(QStringLiteral("OpenHarmony"))
++    , m_cursor(new QOhosCursor)
++{
++    updatePhysicalSize();
++}
++
++QOhosScreen::~QOhosScreen() = default;
++
++QPlatformCursor *QOhosScreen::cursor() const
++{
++    return m_cursor.data();
++}
++
++QList<QPlatformScreen *> QOhosScreen::virtualSiblings() const
++{
++    return { const_cast<QOhosScreen *>(this) };
++}
++
++void QOhosScreen::setGeometry(const QRect &geometry)
++{
++    if (geometry == m_geometry || geometry.isEmpty())
++        return;
++    m_geometry = geometry;
++    updatePhysicalSize();
++}
++
++void QOhosScreen::setLogicalDpi(int dpi)
++{
++    if (dpi <= 0)
++        return;
++    m_logicalDpi = dpi;
++    updatePhysicalSize();
++}
++
++void QOhosScreen::setDevicePixelRatio(qreal dpr)
++{
++    if (dpr <= 0)
++        return;
++    m_devicePixelRatio = dpr;
++}
++
++void QOhosScreen::setRefreshRate(qreal rate)
++{
++    if (rate > 0)
++        m_refreshRate = rate;
++}
++
++void QOhosScreen::updatePhysicalSize()
++{
++    // physicalSize() is in millimetres.
++    const qreal dpi = m_logicalDpi > 0 ? qreal(m_logicalDpi) : 96.0;
++    m_physicalSize = QSizeF(m_geometry.width() * 25.4 / dpi, m_geometry.height() * 25.4 / dpi);
++}
++
++QT_END_NAMESPACE
+diff --git a/src/plugins/platforms/ohos/qohosscreen.h b/src/plugins/platforms/ohos/qohosscreen.h
+new file mode 100755
+index 00000000..c5d7188a
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosscreen.h
+@@ -0,0 +1,59 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef QOHOSSCREEN_H
++#define QOHOSSCREEN_H
++
++#include <qpa/qplatformscreen.h>
++
++#include <QtCore/QScopedPointer>
++#include <QtCore/QSize>
++
++QT_BEGIN_NAMESPACE
++
++class QOhosCursor;
++
++// A single-screen model matching the XComponent-driven OHOS surface. The geometry is updated
++// from OH_NativeXComponent_GetXComponentSize() when the XComponent surface is created/resized.
++class QOhosScreen : public QPlatformScreen
++{
++public:
++    QOhosScreen();
++    ~QOhosScreen() override;
++
++    QRect geometry() const override { return m_geometry; }
++    int depth() const override { return 32; }
++    QImage::Format format() const override { return QImage::Format_ARGB32_Premultiplied; }
++    QSizeF physicalSize() const override { return m_physicalSize; }
++    QDpi logicalDpi() const override { return QDpi(m_logicalDpi, m_logicalDpi); }
++    QDpi logicalBaseDpi() const override { return QDpi(96, 96); }
++    qreal devicePixelRatio() const override { return m_devicePixelRatio; }
++    qreal refreshRate() const override { return m_refreshRate; }
++    Qt::ScreenOrientation nativeOrientation() const override { return Qt::PrimaryOrientation; }
++    Qt::ScreenOrientation orientation() const override { return Qt::PrimaryOrientation; }
++    QString name() const override { return m_name; }
++    QString manufacturer() const override { return QStringLiteral("OpenHarmony"); }
++    QString model() const override { return QStringLiteral("OpenHarmony"); }
++    QPlatformCursor *cursor() const override;
++    QList<QPlatformScreen *> virtualSiblings() const override;
++
++    void setGeometry(const QRect &geometry);
++    void setLogicalDpi(int dpi);
++    void setDevicePixelRatio(qreal dpr);
++    void setRefreshRate(qreal rate);
++
++private:
++    void updatePhysicalSize();
++
++    QRect m_geometry;
++    QSizeF m_physicalSize;
++    int m_logicalDpi = 96;
++    qreal m_devicePixelRatio = 1.0;
++    qreal m_refreshRate = 60.0;
++    QString m_name;
++    QScopedPointer<QOhosCursor> m_cursor;
++};
++
++QT_END_NAMESPACE
++
++#endif // QOHOSSCREEN_H
+diff --git a/src/plugins/platforms/ohos/qohosservices.cpp b/src/plugins/platforms/ohos/qohosservices.cpp
+new file mode 100755
+index 00000000..e7670df4
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosservices.cpp
+@@ -0,0 +1,31 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#include "qohosservices.h"
++
++#include <QtCore/QUrl>
++
++QT_BEGIN_NAMESPACE
++
++QOhosServices::QOhosServices() = default;
++
++QOhosServices::~QOhosServices() = default;
++
++bool QOhosServices::openUrl(const QUrl &url)
++{
++    Q_UNUSED(url);
++    return false;
++}
++
++bool QOhosServices::openDocument(const QUrl &url)
++{
++    Q_UNUSED(url);
++    return false;
++}
++
++QByteArray QOhosServices::desktopEnvironment() const
++{
++    return QByteArrayLiteral("OHOS");
++}
++
++QT_END_NAMESPACE
+diff --git a/src/plugins/platforms/ohos/qohosservices.h b/src/plugins/platforms/ohos/qohosservices.h
+new file mode 100755
+index 00000000..5c3e1f6f
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosservices.h
+@@ -0,0 +1,27 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef QOHOSSERVICES_H
++#define QOHOSSERVICES_H
++
++#include <qpa/qplatformservices.h>
++
++QT_BEGIN_NAMESPACE
++
++// Platform services. openUrl()/openDocument() always fail (return false): launching URLs
++// or documents on OHOS goes through the ArkTS Ability/Want mechanism which is not part of
++// the NDK subset linked here.
++class QOhosServices : public QPlatformServices
++{
++public:
++    QOhosServices();
++    ~QOhosServices() override;
++
++    bool openUrl(const QUrl &url) override;
++    bool openDocument(const QUrl &url) override;
++    QByteArray desktopEnvironment() const override;
++};
++
++QT_END_NAMESPACE
++
++#endif // QOHOSSERVICES_H
+diff --git a/src/plugins/platforms/ohos/qohostheme.cpp b/src/plugins/platforms/ohos/qohostheme.cpp
+new file mode 100755
+index 00000000..eefe4c6c
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohostheme.cpp
+@@ -0,0 +1,105 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#include "qohostheme.h"
++
++#include <QtCore/QVariant>
++#include <QtGui/QFontDatabase>
++#include <qpa/qplatformdialoghelper.h>
++
++QT_BEGIN_NAMESPACE
++
++QOhosTheme::QOhosTheme()
++{
++    m_palette = QPalette();
++
++    m_systemFont.setFamilies({ QStringLiteral("HarmonyOS Sans SC"),
++                               QStringLiteral("HarmonyOS Sans"),
++                               QStringLiteral("sans-serif") });
++    m_systemFont.setPointSizeF(10.0);
++
++    m_fixedFont.setFamilies({ QStringLiteral("HarmonyOS Sans Mono"),
++                              QStringLiteral("monospace") });
++    m_fixedFont.setStyleHint(QFont::Monospace);
++    m_fixedFont.setPointSizeF(10.0);
++
++    m_fonts.insert(QPlatformTheme::SystemFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::FixedFont, m_fixedFont);
++    m_fonts.insert(QPlatformTheme::SmallFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::MiniFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::TitleBarFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::MenuFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::MenuBarFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::MenuItemFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::MessageBoxFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::LabelFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::TipLabelFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::StatusBarFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::PushButtonFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::HeaderViewFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::ListViewFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::ListBoxFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::ComboMenuItemFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::ComboLineEditFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::CheckBoxFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::RadioButtonFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::ToolButtonFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::ItemViewFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::TabButtonFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::EditorFont, m_systemFont);
++    m_fonts.insert(QPlatformTheme::GroupBoxTitleFont, m_systemFont);
++}
++
++QOhosTheme::~QOhosTheme() = default;
++
++const QPalette *QOhosTheme::palette(Palette type) const
++{
++    if (type == SystemPalette)
++        return &m_palette;
++    return QPlatformTheme::palette(type);
++}
++
++const QFont *QOhosTheme::font(Font type) const
++{
++    const auto it = m_fonts.constFind(int(type));
++    if (it != m_fonts.constEnd())
++        return &it.value();
++    return nullptr;
++}
++
++QVariant QOhosTheme::themeHint(ThemeHint hint) const
++{
++    switch (hint) {
++    case QPlatformTheme::KeyboardScheme:
++        return QVariant(int(QPlatformTheme::X11KeyboardScheme));
++    case QPlatformTheme::StyleNames:
++        return QVariant(QStringList { QStringLiteral("Fusion") });
++    case QPlatformTheme::DialogButtonBoxLayout:
++        return QVariant(QPlatformDialogHelper::AndroidLayout);
++    case QPlatformTheme::ShowShortcutsInContextMenus:
++        return QVariant(true);
++    case QPlatformTheme::ContextMenuOnMouseRelease:
++        return QVariant(true);
++    default:
++        return QPlatformTheme::themeHint(hint);
++    }
++}
++
++bool QOhosTheme::usePlatformNativeDialog(DialogType type) const
++{
++    Q_UNUSED(type);
++    return false;
++}
++
++QPlatformDialogHelper *QOhosTheme::createPlatformDialogHelper(DialogType type) const
++{
++    Q_UNUSED(type);
++    return nullptr;
++}
++
++Qt::ColorScheme QOhosTheme::colorScheme() const
++{
++    return Qt::ColorScheme::Unknown;
++}
++
++QT_END_NAMESPACE
+diff --git a/src/plugins/platforms/ohos/qohostheme.h b/src/plugins/platforms/ohos/qohostheme.h
+new file mode 100755
+index 00000000..104f3903
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohostheme.h
+@@ -0,0 +1,42 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef QOHOSTHEME_H
++#define QOHOSTHEME_H
++
++#include <qpa/qplatformtheme.h>
++
++#include <QtCore/QHash>
++#include <QtGui/QFont>
++#include <QtGui/QPalette>
++
++QT_BEGIN_NAMESPACE
++
++// Minimal platform theme. System colors/fonts are the Qt defaults with HarmonyOS Sans
++// preferred for the UI font when it is present in /system/fonts. Native OHOS dialogs and
++// menus are not implemented (usePlatformNativeDialog() returns false; Qt falls back to
++// Qt-drawn widgets/dialogs).
++class QOhosTheme : public QPlatformTheme
++{
++public:
++    explicit QOhosTheme();
++    ~QOhosTheme() override;
++
++    const QPalette *palette(Palette type = SystemPalette) const override;
++    const QFont *font(Font type = SystemFont) const override;
++    QVariant themeHint(ThemeHint hint) const override;
++    bool usePlatformNativeDialog(DialogType type) const override;
++    QPlatformDialogHelper *createPlatformDialogHelper(DialogType type) const override;
++    Qt::ColorScheme colorScheme() const override;
++    const QPlatformTheme *theme() const { return this; }
++
++private:
++    QPalette m_palette;
++    QFont m_systemFont;
++    QFont m_fixedFont;
++    QHash<int, QFont> m_fonts;
++};
++
++QT_END_NAMESPACE
++
++#endif // QOHOSTHEME_H
+diff --git a/src/plugins/platforms/ohos/qohoswindow.cpp b/src/plugins/platforms/ohos/qohoswindow.cpp
+new file mode 100755
+index 00000000..9db961f1
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohoswindow.cpp
+@@ -0,0 +1,420 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#include "qohoswindow.h"
++#include "qohosintegration.h"
++#include "qohoseventdispatcher.h"
++
++#include <qpa/qplatformscreen.h>
++#include <qpa/qwindowsysteminterface.h>
++
++#include <QtGui/QImage>
++#include <QtGui/QPainter>
++#include <QtGui/QRegion>
++#include <QtGui/private/qwindow_p.h>
++
++#include <native_buffer/native_buffer.h>
++#include <unistd.h>
++#include <sys/mman.h>
++
++QT_BEGIN_NAMESPACE
++
++QOhosWindow::QOhosWindow(QWindow *window)
++    : QPlatformWindow(window)
++{
++    static WId nextWinId = 1;
++    m_winId = nextWinId++;
++}
++
++QOhosWindow::~QOhosWindow()
++{
++    destroyEglSurfaces();
++    if (QOhosEventDispatcher *dispatcher = QOhosEventDispatcher::instance())
++        dispatcher->removeUpdate(this);
++    if (QOhosIntegration *integration = QOhosIntegration::instance()) {
++        if (integration->primaryWindow() == this)
++            integration->clearPrimaryWindow(this);
++    }
++}
++
++void QOhosWindow::initialize()
++{
++    QPlatformWindow::initialize();
++
++    const QRect screenGeometry = screen() ? screen()->geometry() : QRect(0, 0, 1080, 2340);
++    QRect requested = window()->geometry();
++    if (requested.width() <= 0 || requested.height() <= 0)
++        requested = QRect(QPoint(0, 0), screenGeometry.size());
++
++    const QRect initial = QPlatformWindow::initialGeometry(window(), requested,
++                                                          screenGeometry.width(),
++                                                          screenGeometry.height());
++    setGeometry(initial);
++
++    if (QOhosIntegration *integration = QOhosIntegration::instance()) {
++        if (OHNativeWindow *native = integration->nativeWindow())
++            attachNativeWindow(native, integration->surfaceSize());
++    }
++}
++
++QSize QOhosWindow::targetSize() const
++{
++    if (!m_surfaceSize.isEmpty())
++        return m_surfaceSize;
++    const QSize g = geometry().size();
++    return g.isEmpty() ? QSize(1, 1) : g;
++}
++
++void QOhosWindow::setGeometry(const QRect &rect)
++{
++    QRect adjusted = rect;
++    if (adjusted.width() <= 0)
++        adjusted.setWidth(1);
++    if (adjusted.height() <= 0)
++        adjusted.setHeight(1);
++
++    QPlatformWindow::setGeometry(adjusted);
++
++    if (m_visible && !m_updating) {
++        QWindowSystemInterface::handleGeometryChange(window(), adjusted);
++        sendExpose();
++    }
++}
++
++void QOhosWindow::setVisible(bool visible)
++{
++    if (visible == m_visible) {
++        QPlatformWindow::setVisible(visible);
++        return;
++    }
++
++    m_visible = visible;
++    QPlatformWindow::setVisible(visible);
++
++    if (visible) {
++        m_active = true;
++        QWindowSystemInterface::handleFocusWindowChanged(window(), Qt::ActiveWindowFocusReason);
++        sendExpose();
++    } else {
++        m_active = false;
++        m_exposePending = false;
++        QWindowSystemInterface::handleExposeEvent(window(), QRegion());
++        QWindowSystemInterface::handleFocusWindowChanged(nullptr, Qt::ActiveWindowFocusReason);
++    }
++}
++
++void QOhosWindow::setWindowState(Qt::WindowStates state)
++{
++    QPlatformWindow::setWindowState(state);
++    if (screen() && (state & (Qt::WindowMaximized | Qt::WindowFullScreen)))
++        setGeometry(screen()->geometry());
++    if (state & Qt::WindowActive) {
++        m_active = true;
++        QWindowSystemInterface::handleFocusWindowChanged(window(), Qt::ActiveWindowFocusReason);
++    } else if (m_active) {
++        m_active = false;
++    }
++}
++
++void QOhosWindow::setWindowFlags(Qt::WindowFlags flags)
++{
++    Q_UNUSED(flags);
++    // OHOS surfaces are always full-screen XComponents; window decorations are owned by OHOS.
++}
++
++void QOhosWindow::setWindowTitle(const QString &title)
++{
++    Q_UNUSED(title);
++}
++
++void QOhosWindow::raise()
++{
++    // Single native surface: raising only affects Qt-internal stacking order.
++}
++
++void QOhosWindow::lower()
++{
++}
++
++void QOhosWindow::requestActivateWindow()
++{
++    if (!m_active) {
++        m_active = true;
++        QWindowSystemInterface::handleFocusWindowChanged(window(), Qt::ActiveWindowFocusReason);
++    }
++}
++
++bool QOhosWindow::isExposed() const
++{
++    return m_visible && m_nativeWindow != nullptr;
++}
++
++bool QOhosWindow::isActive() const
++{
++    return m_active;
++}
++
++WId QOhosWindow::winId() const
++{
++    return m_winId;
++}
++
++void QOhosWindow::propagateSizeHints()
++{
++}
++
++QSurfaceFormat QOhosWindow::format() const
++{
++    QSurfaceFormat fmt = QPlatformWindow::format();
++    if (fmt.renderableType() == QSurfaceFormat::DefaultRenderableType) {
++        fmt.setRenderableType(QSurfaceFormat::OpenGLES);
++        fmt.setVersion(2, 0);
++    }
++    return fmt;
++}
++
++void QOhosWindow::requestUpdate()
++{
++    // Defer the update request to the next OHOS vsync tick instead of using the
++    // default 5ms timer. QOhosEventDispatcher delivers UpdateRequest via
++    // deliverPendingUpdate().
++    if (QOhosEventDispatcher *dispatcher = QOhosEventDispatcher::instance())
++        dispatcher->requestUpdate(this);
++    else
++        QPlatformWindow::requestUpdate();
++}
++
++void QOhosWindow::deliverPendingUpdate()
++{
++    if (hasPendingUpdateRequest())
++        deliverUpdateRequest();
++}
++
++void QOhosWindow::invalidateSurface()
++{
++    destroyEglSurfaces();
++    if (m_visible)
++        sendExpose();
++}
++
++void QOhosWindow::sendExpose()
++{
++    if (!m_visible)
++        return;
++    if (!m_nativeWindow) {
++        m_exposePending = true;
++        return;
++    }
++    m_exposePending = false;
++    QWindowSystemInterface::handleExposeEvent(window(), QRegion(QRect(QPoint(0, 0), targetSize())));
++}
++
++void QOhosWindow::configureNativeWindow()
++{
++    if (!m_nativeWindow)
++        return;
++    const QSize size = targetSize();
++    if (size == m_configuredSize)
++        return;
++    OH_NativeWindow_NativeWindowHandleOpt(m_nativeWindow, SET_BUFFER_GEOMETRY,
++                                          size.width(), size.height());
++    OH_NativeWindow_NativeWindowHandleOpt(m_nativeWindow, SET_FORMAT,
++                                          NATIVEBUFFER_PIXEL_FMT_RGBA_8888);
++    m_configuredSize = size;
++}
++
++void QOhosWindow::attachNativeWindow(OHNativeWindow *nativeWindow, const QSize &size)
++{
++    if (m_nativeWindow != nativeWindow) {
++        destroyEglSurfaces();
++        m_nativeWindow = nativeWindow;
++        m_configuredSize = QSize();
++    }
++
++    if (!size.isEmpty())
++        updateSurfaceSize(size);
++
++    if (!m_nativeWindow)
++        return;
++
++    configureNativeWindow();
++    if (m_visible || m_exposePending)
++        sendExpose();
++}
++
++void QOhosWindow::updateSurfaceSize(const QSize &size)
++{
++    if (size.isEmpty() || size == m_surfaceSize)
++        return;
++    m_surfaceSize = size;
++
++    if (QOhosIntegration *integration = QOhosIntegration::instance())
++        integration->setScreenSize(size);
++
++    const QRect newGeometry(QPoint(0, 0), size);
++    m_updating = true;
++    QPlatformWindow::setGeometry(newGeometry);
++    m_updating = false;
++
++    // An EGLWindowSurface is tied to the buffer geometry at creation time; recreate it.
++    destroyEglSurfaces();
++    configureNativeWindow();
++
++    if (m_visible) {
++        QWindowSystemInterface::handleGeometryChange(window(), newGeometry);
++        if (m_nativeWindow)
++            QWindowSystemInterface::handleExposeEvent(window(), QRegion(QRect(QPoint(0, 0), size)));
++    }
++}
++
++void QOhosWindow::detachNativeWindow()
++{
++    destroyEglSurfaces();
++    m_nativeWindow = nullptr;
++    m_configuredSize = QSize();
++    if (m_visible) {
++        m_exposePending = true;
++        QWindowSystemInterface::handleExposeEvent(window(), QRegion());
++    }
++}
++
++EGLSurface QOhosWindow::eglSurface(EGLDisplay display, EGLConfig config)
++{
++    if (!m_nativeWindow || config == nullptr)
++        return EGL_NO_SURFACE;
++
++    const auto it = m_eglSurfaces.constFind(config);
++    if (it != m_eglSurfaces.constEnd() && it.value() != EGL_NO_SURFACE && m_eglDisplay == display)
++        return it.value();
++    if (it != m_eglSurfaces.constEnd())
++        destroyEglSurfaces();
++
++    configureNativeWindow();
++
++    const EGLint attribs[] = {
++        EGL_RENDER_BUFFER, EGL_BACK_BUFFER,
++        EGL_NONE
++    };
++    EGLSurface surface = eglCreateWindowSurface(
++        display, config,
++        reinterpret_cast<EGLNativeWindowType>(m_nativeWindow),
++        attribs);
++    if (surface == EGL_NO_SURFACE) {
++        qCWarning(QOhosIntegration::loggingCategory()) << "eglCreateWindowSurface failed, EGL error"
++                                                       << Qt::hex << eglGetError();
++        return EGL_NO_SURFACE;
++    }
++
++    m_eglDisplay = display;
++    m_eglSurfaces.insert(config, surface);
++    return surface;
++}
++
++void QOhosWindow::destroyEglSurfaces()
++{
++    for (EGLSurface surface : std::as_const(m_eglSurfaces)) {
++        if (surface != EGL_NO_SURFACE && m_eglDisplay != EGL_NO_DISPLAY) {
++            eglMakeCurrent(m_eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
++            eglDestroySurface(m_eglDisplay, surface);
++        }
++    }
++    m_eglSurfaces.clear();
++    m_eglDisplay = EGL_NO_DISPLAY;
++}
++
++void QOhosWindow::flushRaster(const QImage &image, const QRegion &region, const QPoint &offset)
++{
++    if (!m_nativeWindow || image.isNull() || hasEglSurfaces())
++        return;
++
++    configureNativeWindow();
++
++    OHNativeWindowBuffer *buffer = nullptr;
++    int fenceFd = -1;
++    int32_t ret = OH_NativeWindow_NativeWindowRequestBuffer(m_nativeWindow, &buffer, &fenceFd);
++    if (ret != 0 || buffer == nullptr) {
++        qCWarning(QOhosIntegration::loggingCategory()) << "NativeWindowRequestBuffer failed:" << ret;
++        return;
++    }
++    // The renderer is a synchronous CPU producer: wait for (and close) any acquire fence.
++    if (fenceFd >= 0) {
++        ::close(fenceFd);
++        fenceFd = -1;
++    }
++
++    BufferHandle *handle = OH_NativeWindow_GetBufferHandleFromNative(buffer);
++    if (!handle) {
++        OH_NativeWindow_NativeWindowAbortBuffer(m_nativeWindow, buffer);
++        return;
++    }
++
++    uint8_t *mappedBase = nullptr;
++    bool munmapNeeded = false;
++    uint8_t *dst = static_cast<uint8_t *>(handle->virAddr);
++    if (!dst && handle->fd >= 0 && handle->size > 0) {
++        void *addr = mmap(nullptr, size_t(handle->size), PROT_READ | PROT_WRITE,
++                          MAP_SHARED, handle->fd, 0);
++        if (addr == MAP_FAILED) {
++            OH_NativeWindow_NativeWindowAbortBuffer(m_nativeWindow, buffer);
++            return;
++        }
++        dst = static_cast<uint8_t *>(addr);
++        mappedBase = dst;
++        munmapNeeded = true;
++    }
++    if (!dst) {
++        OH_NativeWindow_NativeWindowAbortBuffer(m_nativeWindow, buffer);
++        return;
++    }
++
++    QImage source = image;
++    if (source.format() != QImage::Format_RGBA8888)
++        source = source.convertToFormat(QImage::Format_RGBA8888);
++
++    const int bufferWidth = handle->width > 0 ? handle->width : targetSize().width();
++    const int bufferHeight = handle->height > 0 ? handle->height : targetSize().height();
++    const int dstStride = handle->stride > 0 ? handle->stride : bufferWidth * 4;
++    const int srcStride = source.bytesPerLine();
++    const int copyWidth = qMin(bufferWidth, source.width());
++    const int copyHeight = qMin(bufferHeight, source.height());
++
++    QRegion dirty = region.isEmpty() ? QRegion(QRect(QPoint(0, 0), targetSize())) : region;
++    const QRect bounds = dirty.boundingRect().translated(-offset).intersected(
++        QRect(0, 0, copyWidth, copyHeight));
++    if (bounds.isEmpty()) {
++        OH_NativeWindow_NativeWindowAbortBuffer(m_nativeWindow, buffer);
++        if (munmapNeeded)
++            munmap(mappedBase, size_t(handle->size));
++        return;
++    }
++
++    const int y0 = bounds.y();
++    const int y1 = bounds.y() + bounds.height();
++    const int x0 = bounds.x();
++    const int widthBytes = bounds.width() * 4;
++    for (int y = y0; y < y1; ++y) {
++        const uint8_t *src = source.constScanLine(y) + x0 * 4;
++        uint8_t *d = dst + size_t(y) * size_t(dstStride) + size_t(x0) * 4;
++        memcpy(d, src, size_t(widthBytes));
++    }
++
++    if (munmapNeeded)
++        munmap(mappedBase, size_t(handle->size));
++
++    Region dirtyRegion{};
++    dirtyRegion.rectNumber = 1;
++    Region::Rect dirtyRect{};
++    dirtyRect.x = bounds.x();
++    dirtyRect.y = bounds.y();
++    dirtyRect.w = uint32_t(bounds.width());
++    dirtyRect.h = uint32_t(bounds.height());
++    dirtyRegion.rects = &dirtyRect;
++
++    ret = OH_NativeWindow_NativeWindowFlushBuffer(m_nativeWindow, buffer, -1, dirtyRegion);
++    if (ret != 0) {
++        qCWarning(QOhosIntegration::loggingCategory()) << "NativeWindowFlushBuffer failed:" << ret;
++        OH_NativeWindow_NativeWindowAbortBuffer(m_nativeWindow, buffer);
++    }
++}
++
++QT_END_NAMESPACE
+diff --git a/src/plugins/platforms/ohos/qohoswindow.h b/src/plugins/platforms/ohos/qohoswindow.h
+new file mode 100755
+index 00000000..ed2b0690
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohoswindow.h
+@@ -0,0 +1,88 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef QOHOSWINDOW_H
++#define QOHOSWINDOW_H
++
++#include <qpa/qplatformwindow.h>
++
++#include <QtCore/QHash>
++#include <QtCore/QSize>
++#include <QtGui/QSurfaceFormat>
++
++#include <EGL/egl.h>
++#include <native_window/external_window.h>
++
++QT_BEGIN_NAMESPACE
++
++// QPlatformWindow implementation backed by an OpenHarmony OHNativeWindow (the surface
++// owned by the ArkUI XComponent that the application attached via qt_ohos_attach_xcomponent()).
++//
++// Two presentation paths are supported:
++//   - Raster: QOhosBackingStore (or Qt's raster backing store) flushes into a CPU-mapped
++//     OHNativeWindowBuffer obtained through OH_NativeWindow_NativeWindowRequestBuffer().
++//   - OpenGL ES: QOhosEGLContext creates an EGLWindowSurface wrapping the OHNativeWindow,
++//     which the OHOS EGL implementation composits directly.
++class QOhosWindow : public QPlatformWindow
++{
++public:
++    explicit QOhosWindow(QWindow *window);
++    ~QOhosWindow() override;
++
++    void initialize() override;
++
++    void setGeometry(const QRect &rect) override;
++    void setVisible(bool visible) override;
++    void setWindowState(Qt::WindowStates state) override;
++    void setWindowFlags(Qt::WindowFlags flags) override;
++    void setWindowTitle(const QString &title) override;
++    void raise() override;
++    void lower() override;
++    void requestActivateWindow() override;
++    bool isExposed() const override;
++    bool isActive() const override;
++    WId winId() const override;
++    void propagateSizeHints() override;
++    QSurfaceFormat format() const override;
++    void requestUpdate() override;
++    void invalidateSurface() override;
++
++    OHNativeWindow *nativeWindow() const { return m_nativeWindow; }
++    QSize surfaceSize() const { return m_surfaceSize; }
++
++    // Called from QOhosIntegration when the XComponent surface lifecycle changes.
++    void attachNativeWindow(OHNativeWindow *nativeWindow, const QSize &size);
++    void updateSurfaceSize(const QSize &size);
++    void detachNativeWindow();
++
++    // Called by QOhosEGLContext.
++    EGLSurface eglSurface(EGLDisplay display, EGLConfig config);
++    void destroyEglSurfaces();
++    bool hasEglSurfaces() const { return !m_eglSurfaces.isEmpty(); }
++
++    // Called by QOhosBackingStore.
++    void flushRaster(const QImage &image, const QRegion &region, const QPoint &offset);
++
++    // Called by QOhosEventDispatcher on a vsync tick.
++    void deliverPendingUpdate();
++
++private:
++    QSize targetSize() const;
++    void configureNativeWindow();
++    void sendExpose();
++
++    OHNativeWindow *m_nativeWindow = nullptr;
++    EGLDisplay m_eglDisplay = EGL_NO_DISPLAY;
++    QHash<EGLConfig, EGLSurface> m_eglSurfaces;
++    QSize m_surfaceSize;
++    QSize m_configuredSize;
++    WId m_winId = 0;
++    bool m_visible = false;
++    bool m_active = false;
++    bool m_exposePending = false;
++    bool m_updating = false;
++};
++
++QT_END_NAMESPACE
++
++#endif // QOHOSWINDOW_H
+diff --git a/src/plugins/platforms/ohos/qohosxcomponent.cpp b/src/plugins/platforms/ohos/qohosxcomponent.cpp
+new file mode 100755
+index 00000000..af8a6b63
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosxcomponent.cpp
+@@ -0,0 +1,278 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#include "qohosxcomponent.h"
++#include "qohosintegration.h"
++
++#include <QtCore/QCoreApplication>
++#include <QtCore/QMetaObject>
++#include <QtCore/QThread>
++
++#include <functional>
++
++QT_BEGIN_NAMESPACE
++
++namespace {
++
++// Runs @p fn on the Qt main thread. XComponent callbacks are normally delivered on the
++// ArkUI main thread which is also the NAPI/Qt thread, but hop through the event queue if
++// they ever arrive from another thread.
++void runOnMainThread(QObject *context, std::function<void()> fn)
++{
++    QCoreApplication *app = QCoreApplication::instance();
++    if (!app || QThread::currentThread() == app->thread())
++        fn();
++    else
++        QMetaObject::invokeMethod(context, std::move(fn), Qt::QueuedConnection);
++}
++
++} // namespace
++
++QOhosXComponent *QOhosXComponent::instance()
++{
++    static QOhosXComponent *s_instance = nullptr;
++    if (!s_instance)
++        s_instance = new QOhosXComponent;
++    return s_instance;
++}
++
++QOhosXComponent::QOhosXComponent()
++{
++    if (QCoreApplication *app = QCoreApplication::instance())
++        moveToThread(app->thread());
++}
++
++QOhosXComponent::~QOhosXComponent() = default;
++
++QOhosXComponent *QOhosXComponent::selfFor(OH_NativeXComponent *component)
++{
++    QOhosXComponent *self = instance();
++    if (!self || !component || self->m_component != component)
++        return nullptr;
++    return self;
++}
++
++QSize QOhosXComponent::querySize(OH_NativeXComponent *component, const void *window)
++{
++    uint64_t width = 0;
++    uint64_t height = 0;
++    if (OH_NativeXComponent_GetXComponentSize(component, window, &width, &height)
++            != OH_NATIVEXCOMPONENT_RESULT_SUCCESS) {
++        return QSize();
++    }
++    return QSize(int(width), int(height));
++}
++
++bool QOhosXComponent::attach(OH_NativeXComponent *component)
++{
++    if (!component)
++        return false;
++
++    QOhosXComponent *self = instance();
++    if (self->m_component == component && self->m_callbacksRegistered)
++        return true;
++
++    if (self->m_component && self->m_component != component)
++        detach(self->m_component);
++
++    self->m_component = component;
++
++    static OH_NativeXComponent_Callback callbacks = []() {
++        OH_NativeXComponent_Callback cb{};
++        cb.OnSurfaceCreated = &QOhosXComponent::onSurfaceCreated;
++        cb.OnSurfaceChanged = &QOhosXComponent::onSurfaceChanged;
++        cb.OnSurfaceDestroyed = &QOhosXComponent::onSurfaceDestroyed;
++        cb.DispatchTouchEvent = &QOhosXComponent::dispatchTouchEvent;
++        return cb;
++    }();
++
++    static OH_NativeXComponent_MouseEvent_Callback mouseCallbacks = {
++        &QOhosXComponent::dispatchMouseEvent,
++        &QOhosXComponent::dispatchHoverEvent,
++    };
++
++    const int32_t cbResult = OH_NativeXComponent_RegisterCallback(component, &callbacks);
++    const int32_t mouseResult =
++        OH_NativeXComponent_RegisterMouseEventCallback(component, &mouseCallbacks);
++    OH_NativeXComponent_RegisterKeyEventCallback(component, &QOhosXComponent::dispatchKeyEvent);
++    OH_NativeXComponent_RegisterFocusEventCallback(component, &QOhosXComponent::onFocusEvent);
++    OH_NativeXComponent_RegisterBlurEventCallback(component, &QOhosXComponent::onBlurEvent);
++
++    if (cbResult != OH_NATIVEXCOMPONENT_RESULT_SUCCESS) {
++        qCWarning(QOhosIntegration::loggingCategory())
++            << "OH_NativeXComponent_RegisterCallback failed:" << cbResult;
++        self->m_component = nullptr;
++        return false;
++    }
++    if (mouseResult != OH_NATIVEXCOMPONENT_RESULT_SUCCESS) {
++        qCWarning(QOhosIntegration::loggingCategory())
++            << "OH_NativeXComponent_RegisterMouseEventCallback failed:" << mouseResult;
++    }
++
++    char id[128] = {};
++    uint64_t idLen = sizeof(id) - 1;
++    if (OH_NativeXComponent_GetXComponentId(component, id, &idLen) == OH_NATIVEXCOMPONENT_RESULT_SUCCESS)
++        qCDebug(QOhosIntegration::loggingCategory()) << "attached to XComponent" << id;
++    else
++        qCDebug(QOhosIntegration::loggingCategory()) << "attached to XComponent";
++
++    self->m_callbacksRegistered = true;
++    return true;
++}
++
++void QOhosXComponent::detach(OH_NativeXComponent *component)
++{
++    QOhosXComponent *self = instance();
++    if (self->m_component != component)
++        return;
++    self->m_component = nullptr;
++    self->m_nativeWindow = nullptr;
++    self->m_callbacksRegistered = false;
++}
++
++void QOhosXComponent::onSurfaceCreated(OH_NativeXComponent *component, void *window)
++{
++    QOhosXComponent *self = selfFor(component);
++    if (!self)
++        return;
++
++    const QSize size = querySize(component, window);
++    auto *nativeWindow = reinterpret_cast<OHNativeWindow *>(window);
++    runOnMainThread(self, [self, nativeWindow, size]() {
++        self->m_nativeWindow = nativeWindow;
++        self->m_surfaceSize = size;
++        if (QOhosIntegration *integration = QOhosIntegration::instance())
++            integration->handleSurfaceCreated(nativeWindow, size);
++    });
++}
++
++void QOhosXComponent::onSurfaceChanged(OH_NativeXComponent *component, void *window)
++{
++    QOhosXComponent *self = selfFor(component);
++    if (!self)
++        return;
++
++    const QSize size = querySize(component, window);
++    runOnMainThread(self, [self, size]() {
++        self->m_surfaceSize = size;
++        if (QOhosIntegration *integration = QOhosIntegration::instance())
++            integration->handleSurfaceChanged(size);
++    });
++}
++
++void QOhosXComponent::onSurfaceDestroyed(OH_NativeXComponent *component, void *window)
++{
++    Q_UNUSED(window);
++    QOhosXComponent *self = selfFor(component);
++    if (!self)
++        return;
++
++    runOnMainThread(self, [self]() {
++        self->m_nativeWindow = nullptr;
++        if (QOhosIntegration *integration = QOhosIntegration::instance())
++            integration->handleSurfaceDestroyed();
++    });
++}
++
++void QOhosXComponent::dispatchTouchEvent(OH_NativeXComponent *component, void *window)
++{
++    QOhosXComponent *self = selfFor(component);
++    if (!self)
++        return;
++
++    OH_NativeXComponent_TouchEvent event{};
++    if (OH_NativeXComponent_GetTouchEvent(component, window, &event)
++            != OH_NATIVEXCOMPONENT_RESULT_SUCCESS) {
++        qCWarning(QOhosIntegration::loggingCategory()) << "OH_NativeXComponent_GetTouchEvent failed";
++        return;
++    }
++
++    runOnMainThread(self, [event]() {
++        if (QOhosIntegration *integration = QOhosIntegration::instance())
++            integration->handleTouchEvent(event);
++    });
++}
++
++void QOhosXComponent::dispatchMouseEvent(OH_NativeXComponent *component, void *window)
++{
++    QOhosXComponent *self = selfFor(component);
++    if (!self)
++        return;
++
++    OH_NativeXComponent_MouseEvent event{};
++    if (OH_NativeXComponent_GetMouseEvent(component, window, &event)
++            != OH_NATIVEXCOMPONENT_RESULT_SUCCESS) {
++        return;
++    }
++
++    runOnMainThread(self, [event]() {
++        if (QOhosIntegration *integration = QOhosIntegration::instance())
++            integration->handleMouseEvent(event);
++    });
++}
++
++void QOhosXComponent::dispatchHoverEvent(OH_NativeXComponent *component, bool isHover)
++{
++    QOhosXComponent *self = selfFor(component);
++    if (!self)
++        return;
++
++    runOnMainThread(self, [isHover]() {
++        if (QOhosIntegration *integration = QOhosIntegration::instance())
++            integration->handleHoverEvent(isHover);
++    });
++}
++
++void QOhosXComponent::dispatchKeyEvent(OH_NativeXComponent *component, void *window)
++{
++    Q_UNUSED(window);
++    QOhosXComponent *self = selfFor(component);
++    if (!self)
++        return;
++
++    OH_NativeXComponent_KeyEvent *keyEvent = nullptr;
++    if (OH_NativeXComponent_GetKeyEvent(component, &keyEvent) != OH_NATIVEXCOMPONENT_RESULT_SUCCESS
++            || !keyEvent) {
++        return;
++    }
++
++    OH_NativeXComponent_KeyAction action = OH_NATIVEXCOMPONENT_KEY_ACTION_UNKNOWN;
++    OH_NativeXComponent_KeyCode code = KEY_UNKNOWN;
++    if (OH_NativeXComponent_GetKeyEventAction(keyEvent, &action) != OH_NATIVEXCOMPONENT_RESULT_SUCCESS
++            || OH_NativeXComponent_GetKeyEventCode(keyEvent, &code) != OH_NATIVEXCOMPONENT_RESULT_SUCCESS) {
++        return;
++    }
++
++    const int ohosKey = int(code);
++    const bool pressed = action == OH_NATIVEXCOMPONENT_KEY_ACTION_DOWN;
++    runOnMainThread(self, [ohosKey, pressed]() {
++        if (QOhosIntegration *integration = QOhosIntegration::instance())
++            integration->handleKeyEvent(ohosKey, pressed);
++    });
++}
++
++void QOhosXComponent::onFocusEvent(OH_NativeXComponent *component, void *window)
++{
++    Q_UNUSED(window);
++    QOhosXComponent *self = selfFor(component);
++    if (!self)
++        return;
++    runOnMainThread(self, []() {
++        if (QOhosIntegration *integration = QOhosIntegration::instance())
++            integration->handleFocusEvent(true);
++    });
++}
++
++void QOhosXComponent::onBlurEvent(OH_NativeXComponent *component, void *window)
++{
++    Q_UNUSED(window);
++    QOhosXComponent *self = selfFor(component);
++    if (!self)
++        return;
++    runOnMainThread(self, []() {
++        if (QOhosIntegration *integration = QOhosIntegration::instance())
++            integration->handleFocusEvent(false);
++    });
++}
++
++QT_END_NAMESPACE
+diff --git a/src/plugins/platforms/ohos/qohosxcomponent.h b/src/plugins/platforms/ohos/qohosxcomponent.h
+new file mode 100755
+index 00000000..8dc88ed5
+--- /dev/null
++++ b/src/plugins/platforms/ohos/qohosxcomponent.h
+@@ -0,0 +1,61 @@
++// Copyright (C) 2026 tzhazuma
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++
++#ifndef QOHOSXCOMPONENT_H
++#define QOHOSXCOMPONENT_H
++
++#include <QtCore/QObject>
++#include <QtCore/QSize>
++
++#include <ace/xcomponent/native_interface_xcomponent.h>
++#include <native_window/external_window.h>
++
++QT_BEGIN_NAMESPACE
++
++// Bridge between an ArkUI XComponent (OH_NativeXComponent) and the Qt QPA plugin.
++//
++// The host application creates an XComponent in its ArkTS page, obtains its
++// OH_NativeXComponent via OH_NativeXComponent_GetNativeXComponent() on the native side
++// and passes it to qt_ohos_attach_xcomponent() (see qohosnativeinterface.h). This class
++// registers the surface lifecycle callbacks (OnSurfaceCreated/Changed/Destroyed) and the
++// touch/mouse/keyboard/focus callbacks, and forwards them to QOhosIntegration on the Qt
++// main thread.
++class QOhosXComponent : public QObject
++{
++    Q_OBJECT
++
++public:
++    static QOhosXComponent *instance();
++
++    bool attach(OH_NativeXComponent *component);
++    void detach(OH_NativeXComponent *component);
++
++    OH_NativeXComponent *component() const { return m_component; }
++    OHNativeWindow *nativeWindow() const { return m_nativeWindow; }
++
++private:
++    QOhosXComponent();
++    ~QOhosXComponent() override;
++
++    static QOhosXComponent *selfFor(OH_NativeXComponent *component);
++    static QSize querySize(OH_NativeXComponent *component, const void *window);
++
++    static void onSurfaceCreated(OH_NativeXComponent *component, void *window);
++    static void onSurfaceChanged(OH_NativeXComponent *component, void *window);
++    static void onSurfaceDestroyed(OH_NativeXComponent *component, void *window);
++    static void dispatchTouchEvent(OH_NativeXComponent *component, void *window);
++    static void dispatchMouseEvent(OH_NativeXComponent *component, void *window);
++    static void dispatchHoverEvent(OH_NativeXComponent *component, bool isHover);
++    static void dispatchKeyEvent(OH_NativeXComponent *component, void *window);
++    static void onFocusEvent(OH_NativeXComponent *component, void *window);
++    static void onBlurEvent(OH_NativeXComponent *component, void *window);
++
++    OH_NativeXComponent *m_component = nullptr;
++    OHNativeWindow *m_nativeWindow = nullptr;
++    QSize m_surfaceSize;
++    bool m_callbacksRegistered = false;
++};
++
++QT_END_NAMESPACE
++
++#endif // QOHOSXCOMPONENT_H
