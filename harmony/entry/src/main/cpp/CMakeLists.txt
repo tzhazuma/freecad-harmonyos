@@ -1,8 +1,14 @@
 cmake_minimum_required(VERSION 3.5.0)
 project(freecad_napi)
+set(CMAKE_CXX_STANDARD 17)
 set(NATIVERENDER_ROOT_PATH ${CMAKE_CURRENT_SOURCE_DIR})
 set(FREECAD_PREBUILT ${CMAKE_CURRENT_SOURCE_DIR}/../../../libs/arm64-v8a)
-include_directories(${NATIVERENDER_ROOT_PATH})
+# CPython 3.11.9 headers from the cross-built dependency prefix (extracted at <repo>/work/deps
+# by the CI workflow; override with -DFREECAD_PYTHON_INCLUDE=... if needed).
+if(NOT DEFINED FREECAD_PYTHON_INCLUDE)
+    set(FREECAD_PYTHON_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../work/deps/ohos/include/python3.11)
+endif()
+include_directories(${NATIVERENDER_ROOT_PATH} ${FREECAD_PYTHON_INCLUDE})
 
 # libfreecad_napi.so: ArkUI NAPI glue (napi_init.cpp) + C bridge that embeds the real
 # cross-compiled CPython 3.11.9 + FreeCAD 26.3 App/Part (OCCT 7.9.3).
