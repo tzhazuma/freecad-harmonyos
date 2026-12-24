@@ -380,6 +380,7 @@ stage_libcxx18() {
         -DLIBCXX_HAS_MUSL_LIBC=ON -DLIBCXXABI_HAS_MUSL_LIBC=ON \
         -DLIBUNWIND_ENABLE_SHARED=OFF -DLIBUNWIND_ENABLE_STATIC=ON \
         -DLIBCXX_INCLUDE_TESTS=OFF -DLIBCXXABI_INCLUDE_TESTS=OFF -DLIBUNWIND_INCLUDE_TESTS=OFF \
+        -DLIBCXXABI_HAS_CXA_THREAD_ATEXIT_IMPL=OFF \
         > "$WORK/log-libcxx18-conf.txt" 2>&1 || die_log "libcxx18-conf" "$WORK/log-libcxx18-conf.txt" 80
     "$CMAKE_BIN" --build "$BUILD/libcxx18" -j"$JOBS" > "$WORK/log-libcxx18-build.txt" 2>&1 \
         || die_log "libcxx18-build" "$WORK/log-libcxx18-build.txt" 80
