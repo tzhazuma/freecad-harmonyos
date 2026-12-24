@@ -343,7 +343,8 @@ EOF
 # libc++ 18 runtime (SONAME libc++_shared.so) against the OHOS musl sysroot instead.
 stage_libcxx18() {
     local pfx="$DEPS/ohos-clang18"
-    if [ -f "$pfx/lib/libc++_shared.so" ] && [ -f "$pfx/include/c++/v1/format" ]; then
+    if [ -f "$pfx/lib/libc++_shared.so" ] && [ -e "$pfx/lib/libc++.so" ] && [ -f "$pfx/include/c++/v1/format" ] \
+        && "$LLVM/llvm-readelf" -d "$pfx/lib/libc++_shared.so" 2>/dev/null | grep -q "SONAME.*libc++_shared.so"; then
         echo "== [libcxx18] already built, skipping =="; return 0
     fi
     log "LLVM 18.1.8 runtimes for OHOS: libc++ + libc++abi + libunwind (clang-18, musl)"
@@ -391,8 +392,9 @@ stage_libcxx18() {
     so="$(ls "$pfx/lib"/libc++.so.1* 2>/dev/null | head -1)"
     if [ -z "$so" ]; then echo "libc++.so.1 not found in $pfx/lib"; ls -la "$pfx/lib"; exit 1; fi
     cp -f "$so" "$pfx/lib/libc++_shared.so"
-    llvm-objcopy-18 --set-soname libc++_shared.so "$pfx/lib/libc++_shared.so"
+    patchelf --set-soname libc++_shared.so "$pfx/lib/libc++_shared.so"
     ln -sf libc++_shared.so "$pfx/lib/libc++.so"
+    "$LLVM/llvm-readelf" -d "$pfx/lib/libc++_shared.so" | grep -q "SONAME.*libc++_shared.so"
     ls -la "$pfx/lib/libc++_shared.so" "$pfx/include/c++/v1/format"
 }
 
