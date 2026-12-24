@@ -34,9 +34,11 @@ set(CMAKE_OBJCOPY "${OHOS_LLVM_BIN}/llvm-objcopy" CACHE FILEPATH "" FORCE)
 set(CMAKE_STRIP "${OHOS_LLVM_BIN}/llvm-strip" CACHE FILEPATH "" FORCE)
 set(CMAKE_LINKER "${OHOS_LLVM_BIN}/ld.lld" CACHE FILEPATH "" FORCE)
 
-# Never let find_*() pick up host /usr/lib/x86_64-linux-gnu libraries or headers.
+# Never let find_library()/find_path()/find_package() pick up host /usr/lib/x86_64-linux-gnu
+# libraries or headers: drop CMake's system prefix paths (PATH itself stays usable for
+# find_program, e.g. ninja/git). Host libs can then only be found through explicit
+# CMAKE_PREFIX_PATH / OHOS_DEPS_PREFIX entries that point at our cross-built prefix.
 set(CMAKE_FIND_USE_CMAKE_SYSTEM_PATH OFF)
-set(CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH OFF)
 list(APPEND CMAKE_FIND_ROOT_PATH "${OHOS_SYSROOT}")
 list(APPEND CMAKE_LIBRARY_PATH "${OHOS_SYSROOT}/usr/lib/aarch64-linux-ohos" "${OHOS_SYSROOT}/lib/aarch64-linux-ohos")
 list(APPEND CMAKE_INCLUDE_PATH "${OHOS_SYSROOT}/usr/include")

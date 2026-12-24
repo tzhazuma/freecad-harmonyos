@@ -38,6 +38,7 @@ TOOLCHAIN="$REPO_ROOT/cmake/ohos-aarch64-toolchain.cmake"
 export OHOS_NDK_ROOT="$NDK"
 export OHOS_DEPS_PREFIX="$PREFIX"
 export PATH="$LLVM:$PATH"
+export CMAKE_MAKE_PROGRAM="$(command -v ninja)"
 mkdir -p "$PREFIX" "$HOST" "$DL" "$SRC" "$BUILD" "$WORK"
 
 CC_BIN="$LLVM/aarch64-unknown-linux-ohos-clang"

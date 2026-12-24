@@ -29,6 +29,7 @@ FREECAD_COMMIT_EXPECT="${FREECAD_COMMIT_EXPECT:-bdfd04f951df2520c80ef7229a83e37b
 export OHOS_NDK_ROOT="$NDK"
 export OHOS_DEPS_PREFIX="$PREFIX"
 export PATH="$LLVM:$PATH"
+export CMAKE_MAKE_PROGRAM="$(command -v ninja)"
 mkdir -p "$WORK" "$LIBS" "$RAWFILE" "$FC_BUILD"
 
 log() { printf '\n=== %s ===\n' "$*"; }
