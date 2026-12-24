@@ -344,6 +344,7 @@ EOF
 stage_libcxx18() {
     local pfx="$DEPS/ohos-clang18"
     if [ -f "$pfx/lib/libc++_shared.so" ] && [ -e "$pfx/lib/libc++.so" ] && [ -f "$pfx/include/c++/v1/format" ] \
+        && grep -q "_LIBCPP_ABI_NAMESPACE __n1" "$pfx/include/c++/v1/__config_site" 2>/dev/null \
         && "$LLVM/llvm-readelf" -d "$pfx/lib/libc++_shared.so" 2>/dev/null | grep -q "SONAME.*libc++_shared.so"; then
         echo "== [libcxx18] already built, skipping =="; return 0
     fi
@@ -382,6 +383,7 @@ stage_libcxx18() {
         -DLIBUNWIND_ENABLE_SHARED=OFF -DLIBUNWIND_ENABLE_STATIC=ON \
         -DLIBCXX_INCLUDE_TESTS=OFF -DLIBCXXABI_INCLUDE_TESTS=OFF -DLIBUNWIND_INCLUDE_TESTS=OFF \
         -DLIBCXXABI_HAS_CXA_THREAD_ATEXIT_IMPL=OFF \
+        -DLIBCXX_ABI_NAMESPACE=__n1 \
         > "$WORK/log-libcxx18-conf.txt" 2>&1 || die_log "libcxx18-conf" "$WORK/log-libcxx18-conf.txt" 80
     "$CMAKE_BIN" --build "$BUILD/libcxx18" -j"$JOBS" > "$WORK/log-libcxx18-build.txt" 2>&1 \
         || die_log "libcxx18-build" "$WORK/log-libcxx18-build.txt" 80

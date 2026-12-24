@@ -188,7 +188,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: work/deps/ohos-clang18
-          key: fc-prefix-libcxx18-v1
+          key: fc-prefix-libcxx18-v2
           restore-keys: fc-prefix-libcxx18-
 
       - name: "Stage: libc++ 18 runtime for OHOS (clang-18, C++23 std::format for FreeCAD)"
@@ -199,7 +199,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: work/deps/ohos-clang18
-          key: fc-prefix-libcxx18-v1
+          key: fc-prefix-libcxx18-v2
 
       # ── package ──
       - name: "Stage: package prefix tarball"
