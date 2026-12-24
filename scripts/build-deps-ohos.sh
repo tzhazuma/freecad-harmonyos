@@ -191,6 +191,7 @@ stage_boost() {
     log "Boost 1.86.0 (static: program_options regex thread date_time iostreams)"
     fetch "https://github.com/boostorg/boost/releases/download/boost-1.86.0/boost-1.86.0-cmake.tar.gz" "$DL/boost.tar.gz"
     [ -d "$SRC/boost-1.86.0" ] || tar -xzf "$DL/boost.tar.gz" -C "$SRC"
+    python3 "$REPO_ROOT/scripts/patch_boost.py" "$SRC/boost-1.86.0"
     "$CMAKE_BIN" -G Ninja -S "$SRC/boost-1.86.0" -B "$BUILD/boost" \
         -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DCMAKE_INSTALL_PREFIX="$PREFIX" \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=OFF \
