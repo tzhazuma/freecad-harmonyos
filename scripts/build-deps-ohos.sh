@@ -120,23 +120,23 @@ stage_harfbuzz() {
 # ── OpenCASCADE 7.9.3 (shared; Visualization/Draw off) ──────────────────────
 stage_occt() {
     if [ -f "$PREFIX/lib/libTKBRep.so" ]; then echo "== [occt] already installed, skipping =="; return 0; fi
-    log "OpenCASCADE 7.9.3 (shared)"
+    log "OpenCASCADE 7.9.3 (shared; GL renderer toolkits dropped, Freetype off, DataExchange on)"
     fetch "https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V7_9_3.tar.gz" "$DL/occt.tar.gz"
     [ -d "$SRC/OCCT-7_9_3" ] || tar -xzf "$DL/occt.tar.gz" -C "$SRC"
+    # DataExchange (TKDESTEP -> TKXCAF) pulls TKService+TKV3d out of the Visualization module, so
+    # the module cannot simply be disabled. Keep only those two platform-independent toolkits and
+    # drop the GL/GLES/VTK/D3D renderers (TKOpenGl, TKOpenGles, TKMeshVS, TKIVtk, TKD3DHost),
+    # which need desktop GL/X11/VTK that OpenHarmony does not provide.
+    python3 "$REPO_ROOT/scripts/patch_occt.py" "$SRC/OCCT-7_9_3"
     "$CMAKE_BIN" -G Ninja -S "$SRC/OCCT-7_9_3" -B "$BUILD/occt" \
         -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DCMAKE_INSTALL_PREFIX="$PREFIX" \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
         -DBUILD_LIBRARY_TYPE=Shared \
-        -DBUILD_MODULE_Visualization=OFF -DBUILD_MODULE_Draw=OFF \
+        -DBUILD_MODULE_Draw=OFF \
         -DBUILD_DOC_Overview=OFF -DBUILD_SAMPLES_QT=OFF \
-        -DUSE_FREETYPE=ON -D3RDPARTY_FREETYPE_DIR="$PREFIX" \
-        -D3RDPARTY_FREETYPE_INCLUDE_DIR_freetype2="$PREFIX/include/freetype2" \
-        -D3RDPARTY_FREETYPE_INCLUDE_DIR_ft2build="$PREFIX/include/freetype2" \
-        -D3RDPARTY_FREETYPE_LIBRARY="$PREFIX/lib/libfreetype.a" \
-        -D3RDPARTY_FREETYPE_LIBRARY_DIR="$PREFIX/lib" \
+        -DUSE_FREETYPE=OFF \
         -DUSE_TK=OFF -DUSE_TCL=OFF -DUSE_FREEIMAGE=OFF -DUSE_TBB=OFF -DUSE_VTK=OFF \
         -DUSE_RAPIDJSON=OFF -DUSE_OPENVR=OFF -DUSE_DRACO=OFF -DUSE_FFMPEG=OFF \
-        -DUSE_XLIB=OFF -DUSE_GLES2=OFF -DUSE_OPENGL=OFF \
         "${LAUNCHER[@]}" > "$WORK/log-occt-conf.txt" 2>&1 || die_log "occt-conf" "$WORK/log-occt-conf.txt" 80
     "$CMAKE_BIN" --build "$BUILD/occt" --target install -j"$JOBS" \
         > "$WORK/log-occt-make.txt" 2>&1 || die_log "occt-make" "$WORK/log-occt-make.txt" 80
