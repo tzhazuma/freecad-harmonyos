@@ -143,7 +143,7 @@ stage_occt() {
         > "$WORK/log-occt-make.txt" 2>&1 || die_log "occt-make" "$WORK/log-occt-make.txt" 80
     rm -rf "$BUILD/occt"
     echo "OCCT .so count: $(ls "$PREFIX"/lib/libTK*.so | wc -l)"
-    ls "$PREFIX/lib/libTK*.so" | xargs -n1 basename | tr '\n' ' '; echo
+    ls "$PREFIX"/lib/libTK*.so | xargs -r -n1 basename | tr '\n' ' '; echo
 }
 
 # ── ICU 74.2 (static; host tools for cross data) ────────────────────────────
