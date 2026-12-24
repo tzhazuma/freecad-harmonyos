@@ -106,7 +106,7 @@ def main():
             print(f"ERROR missing file {rel}", file=sys.stderr)
             return 1
         s = p.read_text(encoding="utf-8", errors="surrogateescape")
-        if new in s and old not in s:
+        if new in s:
             print(f"already patched: {label}")
             continue
         if old not in s:

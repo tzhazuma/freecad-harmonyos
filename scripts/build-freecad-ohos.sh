@@ -67,7 +67,6 @@ stage_config() {
     test -d "$QT/lib/cmake/Qt6" || { echo "Qt OHOS prefix missing: $QT"; exit 1; }
     rm -f "$FC_BUILD/CMakeCache.txt"
     set +e
-    "$LLVM/../bin/cmake" --version >/dev/null 2>&1 || true
     cmake -G Ninja -S "$FC_SRC" -B "$FC_BUILD" \
         -DCMAKE_TOOLCHAIN_FILE="$REPO_ROOT/cmake/ohos-aarch64-toolchain.cmake" \
         -DCMAKE_BUILD_TYPE=Release \
