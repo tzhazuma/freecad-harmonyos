@@ -1,0 +1,10 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "freecad-harmonyos",
+  "version": "26.3.0",
+  "description": "FreeCAD 26.3 non-GUI core (Base + App + Part/OCCT) and CPython 3.11.9 on OpenHarmony, with an ArkUI parametric modeling workbench",
+  "main": "",
+  "author": "tzhazuma",
+  "license": "LGPL-2.1-or-later",
+  "dependencies": {}
+}

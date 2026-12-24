@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "FreeCAD 26.3 core + Part/OCCT native module" },
+    { "name": "EntryAbility_desc", "value": "FreeCAD parametric solid modeling workbench on OpenHarmony" },
+    { "name": "EntryAbility_label", "value": "FreeCAD HarmonyOS" }
+  ]
+}
