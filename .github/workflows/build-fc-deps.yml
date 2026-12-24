@@ -80,7 +80,9 @@ jobs:
             work/dl
             work/deps
           key: fc-ohos-deps-v2-${{ github.run_id }}
-          restore-keys: fc-ohos-deps-v2-
+          restore-keys: |
+            fc-ohos-deps-v2-
+            fc-ohos-deps-v1-
 
       - name: Restore ccache
         uses: actions/cache/restore@v4
