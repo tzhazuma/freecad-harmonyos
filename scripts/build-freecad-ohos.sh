@@ -162,16 +162,19 @@ stage_stage() {
         cp -L "$src" "$LIBS/$f"
         echo "staged $f <- $src ($(stat -c%s "$src") B)"
     done
-    # OCCT shared toolkits: SONAME is versioned (libTKBRep.so.7.9), so package the real
-    # versioned files under their own names (the unversioned libTK*.so symlinks are not NEEDED)
+    # OCCT shared toolkits: the installed real file is libTKBRep.so.7.9.3 but its DT_SONAME is
+    # libTKBRep.so.7.9, so package each toolkit under its exact SONAME filename.
     local n=0
     for f in "$PREFIX"/lib/libTK*.so*; do
         [ -f "$f" ] || continue
         [ -L "$f" ] && continue
-        cp -L "$f" "$LIBS/$(basename "$f")"
+        local sn
+        sn="$("$LLVM/llvm-readelf" -d "$f" 2>/dev/null | sed -n 's/.*(SONAME).*\[\(.*\)\].*/\1/p' | head -1)"
+        [ -n "$sn" ] || sn="$(basename "$f")"
+        cp -L "$f" "$LIBS/$sn"
         n=$((n + 1))
     done
-    echo "staged $n OCCT TK*.so* libs"
+    echo "staged $n OCCT TK*.so libs (by SONAME)"
     # Qt (non-GUI modules used by FreeCAD Base/App); payload filename == DT_NEEDED (SONAME)
     for q in libQt6Core.so.6 libQt6Xml.so.6 libQt6Concurrent.so.6 libQt6Network.so.6; do
         if [ -e "$QT/lib/$q" ]; then
